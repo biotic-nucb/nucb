@@ -5,6 +5,7 @@ import config from "./playwright.config.js";
 const base = process.env.VIEWER_DEV_BASE_PATH ?? "/biotic-test/";
 export default defineConfig({
   ...config,
+  testIgnore: [],
   testMatch: "viewer-rendering.spec.ts",
   use: { ...config.use, baseURL: `http://127.0.0.1:5184${base}` },
   webServer: {
