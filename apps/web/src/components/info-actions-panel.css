@@ -1,0 +1,44 @@
+.notice.info-actions-panel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+}
+
+.info-actions-panel-copy {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.45rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.info-actions-panel-copy strong {
+  color: var(--ink);
+}
+
+.info-actions-panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.info-actions-panel-actions > :is(.button, button) {
+  max-width: 100%;
+  line-height: 1.3;
+}
+
+.info-actions-panel[data-actions-align="end"] > .info-actions-panel-actions {
+  justify-content: flex-end;
+  margin-left: auto;
+}

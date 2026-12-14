@@ -1,0 +1,11 @@
+aws_region  = "us-west-2"
+environment = "staging"
+project     = "nucb"
+
+# Generate with: openssl rand -hex 24
+# This value is sensitive and must never be committed.
+prototype_path = "/replace-with-a-48-character-random-value"
+ssh_public_key_path = "/absolute/path/to/id_ed25519.pub"
+# Replace this documentation address with your operator's public egress CIDR.
+ssh_allowed_cidr = "198.51.100.10/32"
+instance_type = "t4g.micro"

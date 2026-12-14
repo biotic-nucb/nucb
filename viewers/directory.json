@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "viewers": [
+    {
+      "id": "seqviz",
+      "title": "SeqViz",
+      "description": "Display annotated DNA, RNA, or protein sequences with linear/circular views, translations, restriction sites, search, and colors.",
+      "intendedUses": [
+        "sequence",
+        "plasmid",
+        "DNA",
+        "RNA",
+        "protein",
+        "annotations",
+        "primers",
+        "translations",
+        "restriction sites",
+        "search",
+        "GenBank"
+      ],
+      "recommended": 1,
+      "releases": [
+        {
+          "id": 1,
+          "status": "active",
+          "distribution": "seqviz/1",
+          "adapter": "seqviz/1/.biotic/adapter.ts",
+          "upstream": {
+            "url": "https://github.com/Lattice-Automation/seqviz",
+            "version": "3.10.25",
+            "artifactUrl": "https://registry.npmjs.org/seqviz/-/seqviz-3.10.25.tgz",
+            "integrity": "sha512-qq2pzNuJRLMzebieI4W6I9LxuD6JGXTDvujQTQ1SBoCUknpOLJkZp1KagkPLcDX7TJqQ5l+m9G5ICy4VKpckNA==",
+            "license": "MIT",
+            "checksums": "seqviz/1/.biotic/upstream.sha256.json",
+            "patches": []
+          },
+          "inputs": {
+            "sequence": {
+              "required": true,
+              "formats": [
+                "fasta",
+                "fa",
+                "fna",
+                "ffn",
+                "faa",
+                "frn",
+                "gb",
+                "gbk",
+                "genbank",
+                "ape"
+              ],
+              "description": "FASTA or GenBank sequence file. Multi-record inputs require explicit record selection. GenBank features are imported unless annotations are supplied explicitly.",
+              "maxBytes": 1048576,
+              "cardinality": 1
+            }
+          },
+          "optionsSchema": "seqviz/1/.biotic/options.schema.json",
+          "limits": {
+            "records": 100,
+            "selectedResidues": 50000,
+            "featureRanges": 1000,
+            "enzymes": 64,
+            "searchMatches": 4000
+          },
+          "examples": [
+            ":::{viewer} seqviz@1\n:alt: Linear view of the construct sequence.\n:height: 420\n\n{\"inputs\":{\"sequence\":\"./assets/construct.fasta\"},\"options\":{\"layout\":\"linear\"}}\n:::",
+            ":::{viewer} seqviz@1\n:alt: Annotated construct with restriction sites.\n\n{\n  \"inputs\": {\n    \"sequence\": \"./assets/construct.gb\"\n  },\n  \"options\": {\n    \"viewer\": \"both\",\n    \"enzymes\": [\n      \"EcoRI\"\n    ],\n    \"zoom\": {\n      \"linear\": 65\n    },\n    \"highlights\": [\n      {\n        \"start\": 0,\n        \"end\": 12,\n        \"color\": \"#fde047\"\n      }\n    ]\n  }\n}\n:::"
+          ],
+          "documentation": [
+            {
+              "title": "SeqViz installation 1 authoring guide",
+              "path": "seqviz/1/.biotic/guide.md",
+              "purpose": "Input, settings, limits, and migration contract.",
+              "requiredForAuthoring": true
+            },
+            {
+              "title": "Upstream SeqViz API",
+              "url": "https://github.com/Lattice-Automation/seqviz#props",
+              "purpose": "Upstream reference. Use the installation schema and guide for the supported declarative API.",
+              "requiredForAuthoring": false
+            }
+          ],
+          "validator": "seqviz/1/.biotic/validate.ts"
+        }
+      ]
+    }
+  ]
+}

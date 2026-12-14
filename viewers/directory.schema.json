@@ -1,0 +1,232 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["schemaVersion", "viewers"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "viewers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/viewer"
+      }
+    }
+  },
+  "definitions": {
+    "viewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "description",
+        "intendedUses",
+        "recommended",
+        "releases"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "intendedUses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recommended": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "releases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/release"
+          }
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "distribution",
+        "adapter",
+        "validator",
+        "upstream",
+        "inputs",
+        "optionsSchema",
+        "limits",
+        "examples",
+        "documentation"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": ["active", "deprecated", "disabled"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "replacement": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$"
+        },
+        "distribution": {
+          "type": "string"
+        },
+        "adapter": {
+          "type": "string"
+        },
+        "validator": {
+          "type": "string"
+        },
+        "upstream": {
+          "type": "object",
+          "required": [
+            "url",
+            "version",
+            "artifactUrl",
+            "integrity",
+            "license",
+            "checksums",
+            "patches"
+          ],
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "artifactUrl": {
+              "type": "string"
+            },
+            "integrity": {
+              "type": "string"
+            },
+            "license": {
+              "type": "string"
+            },
+            "checksums": {
+              "type": "string"
+            },
+            "patches": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "inputs": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "required",
+              "formats",
+              "description",
+              "maxBytes",
+              "cardinality"
+            ],
+            "properties": {
+              "required": {
+                "type": "boolean"
+              },
+              "formats": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": {
+                "type": "string"
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cardinality": {
+                "const": 1,
+                "description": "One file per named input role."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "optionsSchema": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "documentation": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["title", "purpose", "requiredForAuthoring"],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "requiredForAuthoring": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "oneOf": [
+              {
+                "required": ["url"]
+              },
+              {
+                "required": ["path"]
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  }
+}

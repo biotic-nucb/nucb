@@ -1,0 +1,1418 @@
+{
+  "aatii": {
+    "name": "AatII",
+    "rseq": "GACGTC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "abasi": {
+    "name": "AbaSI",
+    "rseq": "hmCNNNNNNNNNNN",
+    "fcut": 14,
+    "rcut": 12
+  },
+  "acc65i": {
+    "name": "Acc65I",
+    "rseq": "GGTACC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "acci": {
+    "name": "AccI",
+    "rseq": "GTMKAC",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "acii": {
+    "name": "AciI",
+    "rseq": "CCGC",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "acli": {
+    "name": "AclI",
+    "rseq": "AACGTT",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "acui": {
+    "name": "AcuI",
+    "rseq": "CTGAAGNNNNNNNNNNNNNNNN",
+    "fcut": 22,
+    "rcut": 20
+  },
+  "afei": {
+    "name": "AfeI",
+    "rseq": "AGCGCT",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "aflii": {
+    "name": "AflII",
+    "rseq": "CTTAAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "afliii": {
+    "name": "AflIII",
+    "rseq": "ACRYGT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "agei": {
+    "name": "AgeI",
+    "rseq": "ACCGGT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "ahdi": {
+    "name": "AhdI",
+    "rseq": "GACNNNNNGTC",
+    "fcut": 6,
+    "rcut": 5
+  },
+  "alei": {
+    "name": "AleI",
+    "rseq": "CACNNNNGTG",
+    "fcut": 5,
+    "rcut": 5
+  },
+  "alui": {
+    "name": "AluI",
+    "rseq": "AGCT",
+    "fcut": 2,
+    "rcut": 2
+  },
+  "alwi": {
+    "name": "AlwI",
+    "rseq": "GGATCNNNNN",
+    "fcut": 9,
+    "rcut": 10
+  },
+  "alwni": {
+    "name": "AlwNI",
+    "rseq": "CAGNNNCTG",
+    "fcut": 6,
+    "rcut": 3
+  },
+  "apai": {
+    "name": "ApaI",
+    "rseq": "GGGCCC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "apali": {
+    "name": "ApaLI",
+    "rseq": "GTGCAC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "apeki": {
+    "name": "ApeKI",
+    "rseq": "GCWGC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "apoi": {
+    "name": "ApoI",
+    "rseq": "RAATTY",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "asci": {
+    "name": "AscI",
+    "rseq": "GGCGCGCC",
+    "fcut": 2,
+    "rcut": 6
+  },
+  "asei": {
+    "name": "AseI",
+    "rseq": "ATTAAT",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "asisi": {
+    "name": "AsiSI",
+    "rseq": "GCGATCGC",
+    "fcut": 5,
+    "rcut": 3
+  },
+  "avai": {
+    "name": "AvaI",
+    "rseq": "CYCGRG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "avaii": {
+    "name": "AvaII",
+    "rseq": "GGWCC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "avrii": {
+    "name": "AvrII",
+    "rseq": "CCTAGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "baegi": {
+    "name": "BaeGI",
+    "rseq": "GKGCMC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "baei": {
+    "name": "BaeI",
+    "rseq": "NNNNNNNNNNNNNNNACNNNNGTAYCNNNNNNNNNNNN",
+    "fcut": 38,
+    "rcut": 33
+  },
+  "bamhi": {
+    "name": "BamHI",
+    "rseq": "GGATCC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bani": {
+    "name": "BanI",
+    "rseq": "GGYRCC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "banii": {
+    "name": "BanII",
+    "rseq": "GRGCYC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "bbsi": {
+    "name": "BbsI",
+    "rseq": "GAAGACNNNNNN",
+    "fcut": 8,
+    "rcut": 12
+  },
+  "bbvci": {
+    "name": "BbvCI",
+    "rseq": "CCTCAGC",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "bbvi": {
+    "name": "BbvI",
+    "rseq": "GCAGCNNNNNNNNNNNN",
+    "fcut": 13,
+    "rcut": 17
+  },
+  "bcci": {
+    "name": "BccI",
+    "rseq": "CCATCNNNNN",
+    "fcut": 9,
+    "rcut": 10
+  },
+  "bceai": {
+    "name": "BceAI",
+    "rseq": "ACGGCNNNNNNNNNNNNNN",
+    "fcut": 17,
+    "rcut": 19
+  },
+  "bcgi": {
+    "name": "BcgI",
+    "rseq": "NNNNNNNNNNNNCGANNNNNNTGCNNNNNNNNNNNN",
+    "fcut": 36,
+    "rcut": 34
+  },
+  "bcivi": {
+    "name": "BciVI",
+    "rseq": "GTATCCNNNNNN",
+    "fcut": 12,
+    "rcut": 11
+  },
+  "bcli": {
+    "name": "BclI",
+    "rseq": "TGATCA",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bcodi": {
+    "name": "BcoDI",
+    "rseq": "GTCTCNNNNN",
+    "fcut": 6,
+    "rcut": 10
+  },
+  "bfai": {
+    "name": "BfaI",
+    "rseq": "CTAG",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "bfuai": {
+    "name": "BfuAI",
+    "rseq": "ACCTGCNNNNNNNN",
+    "fcut": 10,
+    "rcut": 14
+  },
+  "bgli": {
+    "name": "BglI",
+    "rseq": "GCCNNNNNGGC",
+    "fcut": 7,
+    "rcut": 4
+  },
+  "bglii": {
+    "name": "BglII",
+    "rseq": "AGATCT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "blpi": {
+    "name": "BlpI",
+    "rseq": "GCTNAGC",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "bmgbi": {
+    "name": "BmgBI",
+    "rseq": "CACGTC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "bmri": {
+    "name": "BmrI",
+    "rseq": "ACTGGGNNNNN",
+    "fcut": 11,
+    "rcut": 10
+  },
+  "bmti": {
+    "name": "BmtI",
+    "rseq": "GCTAGC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "bpmi": {
+    "name": "BpmI",
+    "rseq": "CTGGAGNNNNNNNNNNNNNNNN",
+    "fcut": 22,
+    "rcut": 20
+  },
+  "bpu10i": {
+    "name": "Bpu10I",
+    "rseq": "CCTNAGC",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "bpuei": {
+    "name": "BpuEI",
+    "rseq": "CTTGAGNNNNNNNNNNNNNNNN",
+    "fcut": 22,
+    "rcut": 20
+  },
+  "bsaai": {
+    "name": "BsaAI",
+    "rseq": "YACGTR",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "bsabi": {
+    "name": "BsaBI",
+    "rseq": "GATNNNNATC",
+    "fcut": 5,
+    "rcut": 5
+  },
+  "bsahi": {
+    "name": "BsaHI",
+    "rseq": "GRCGYC",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "bsai": {
+    "name": "BsaI",
+    "rseq": "GGTCTCNNNNN",
+    "fcut": 7,
+    "rcut": 11
+  },
+  "bsaji": {
+    "name": "BsaJI",
+    "rseq": "CCNNGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsawi": {
+    "name": "BsaWI",
+    "rseq": "WCCGGW",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsaxi": {
+    "name": "BsaXI",
+    "rseq": "NNNNNNNNNNNNACNNNNNCTCCNNNNNNNNNN",
+    "fcut": 33,
+    "rcut": 30
+  },
+  "bseri": {
+    "name": "BseRI",
+    "rseq": "GAGGAGNNNNNNNNNN",
+    "fcut": 16,
+    "rcut": 14
+  },
+  "bseyi": {
+    "name": "BseYI",
+    "rseq": "CCCAGC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsgi": {
+    "name": "BsgI",
+    "rseq": "GTGCAGNNNNNNNNNNNNNNNN",
+    "fcut": 22,
+    "rcut": 20
+  },
+  "bsiei": {
+    "name": "BsiEI",
+    "rseq": "CGRYCG",
+    "fcut": 4,
+    "rcut": 2
+  },
+  "bsihkai": {
+    "name": "BsiHKAI",
+    "rseq": "GWGCWC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "bsiwi": {
+    "name": "BsiWI",
+    "rseq": "CGTACG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsli": {
+    "name": "BslI",
+    "rseq": "CCNNNNNNNGG",
+    "fcut": 7,
+    "rcut": 4
+  },
+  "bsmai": {
+    "name": "BsmAI",
+    "rseq": "GTCTCNNNNN",
+    "fcut": 6,
+    "rcut": 10
+  },
+  "bsmbi": {
+    "name": "BsmBI",
+    "rseq": "CGTCTCNNNNN",
+    "fcut": 7,
+    "rcut": 11
+  },
+  "bsmfi": {
+    "name": "BsmFI",
+    "rseq": "GGGACNNNNNNNNNNNNNN",
+    "fcut": 15,
+    "rcut": 19
+  },
+  "bsmi": {
+    "name": "BsmI",
+    "rseq": "GAATGCN",
+    "fcut": 7,
+    "rcut": 5
+  },
+  "bsobi": {
+    "name": "BsoBI",
+    "rseq": "CYCGRG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsp1286i": {
+    "name": "Bsp1286I",
+    "rseq": "GDGCHC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "bspcni": {
+    "name": "BspCNI",
+    "rseq": "CTCAGNNNNNNNNN",
+    "fcut": 14,
+    "rcut": 12
+  },
+  "bspdi": {
+    "name": "BspDI",
+    "rseq": "ATCGAT",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "bspei": {
+    "name": "BspEI",
+    "rseq": "TCCGGA",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsphi": {
+    "name": "BspHI",
+    "rseq": "TCATGA",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bspmi": {
+    "name": "BspMI",
+    "rseq": "ACCTGCNNNNNNNN",
+    "fcut": 10,
+    "rcut": 14
+  },
+  "bspqi": {
+    "name": "BspQI",
+    "rseq": "GCTCTTCNNNN",
+    "fcut": 8,
+    "rcut": 11
+  },
+  "bsrbi": {
+    "name": "BsrBI",
+    "rseq": "CCGCTC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "bsrdi": {
+    "name": "BsrDI",
+    "rseq": "GCAATGNN",
+    "fcut": 8,
+    "rcut": 6
+  },
+  "bsrfi": {
+    "name": "BsrFI",
+    "rseq": "RCCGGY",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsrgi": {
+    "name": "BsrGI",
+    "rseq": "TGTACA",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsri": {
+    "name": "BsrI",
+    "rseq": "ACTGGN",
+    "fcut": 6,
+    "rcut": 4
+  },
+  "bsshii": {
+    "name": "BssHII",
+    "rseq": "GCGCGC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bsssi": {
+    "name": "BssSI",
+    "rseq": "CACGAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bstapi": {
+    "name": "BstAPI",
+    "rseq": "GCANNNNNTGC",
+    "fcut": 7,
+    "rcut": 4
+  },
+  "bstbi": {
+    "name": "BstBI",
+    "rseq": "TTCGAA",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "bsteii": {
+    "name": "BstEII",
+    "rseq": "GGTNACC",
+    "fcut": 1,
+    "rcut": 6
+  },
+  "bstni": {
+    "name": "BstNI",
+    "rseq": "CCWGG",
+    "fcut": 2,
+    "rcut": 3
+  },
+  "bstui": {
+    "name": "BstUI",
+    "rseq": "CGCG",
+    "fcut": 2,
+    "rcut": 2
+  },
+  "bstxi": {
+    "name": "BstXI",
+    "rseq": "CCANNNNNNTGG",
+    "fcut": 8,
+    "rcut": 4
+  },
+  "bstyi": {
+    "name": "BstYI",
+    "rseq": "RGATCY",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "bstz17i": {
+    "name": "BstZ17I",
+    "rseq": "GTATAC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "bsu36i": {
+    "name": "Bsu36I",
+    "rseq": "CCTNAGG",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "btgi": {
+    "name": "BtgI",
+    "rseq": "CCRYGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "btgzi": {
+    "name": "BtgZI",
+    "rseq": "GCGATGNNNNNNNNNNNNNN",
+    "fcut": 16,
+    "rcut": 20
+  },
+  "btsci": {
+    "name": "BtsCI",
+    "rseq": "GGATGNN",
+    "fcut": 7,
+    "rcut": 5
+  },
+  "btsi": {
+    "name": "BtsI",
+    "rseq": "GCAGTGNN",
+    "fcut": 8,
+    "rcut": 6
+  },
+  "btsimuti": {
+    "name": "BtsIMutI",
+    "rseq": "CAGTGNN",
+    "fcut": 7,
+    "rcut": 5
+  },
+  "cac8i": {
+    "name": "Cac8I",
+    "rseq": "GCNNGC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "clai": {
+    "name": "ClaI",
+    "rseq": "ATCGAT",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "cspci": {
+    "name": "CspCI",
+    "rseq": "NNNNNNNNNNNNNCAANNNNNGTGGNNNNNNNNNNNN",
+    "fcut": 37,
+    "rcut": 35
+  },
+  "cviaii": {
+    "name": "CviAII",
+    "rseq": "CATG",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "cviqi": {
+    "name": "CviQI",
+    "rseq": "GTAC",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "ddei": {
+    "name": "DdeI",
+    "rseq": "CTNAG",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "dpni": {
+    "name": "DpnI",
+    "rseq": "GmATC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "dpnii": {
+    "name": "DpnII",
+    "rseq": "GATC",
+    "fcut": 0,
+    "rcut": 4
+  },
+  "drai": {
+    "name": "DraI",
+    "rseq": "TTTAAA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "draiii": {
+    "name": "DraIII",
+    "rseq": "CACNNNGTG",
+    "fcut": 6,
+    "rcut": 3
+  },
+  "drdi": {
+    "name": "DrdI",
+    "rseq": "GACNNNNNNGTC",
+    "fcut": 7,
+    "rcut": 5
+  },
+  "eaei": {
+    "name": "EaeI",
+    "rseq": "YGGCCR",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "eagi": {
+    "name": "EagI",
+    "rseq": "CGGCCG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "eari": {
+    "name": "EarI",
+    "rseq": "CTCTTCNNNN",
+    "fcut": 7,
+    "rcut": 10
+  },
+  "ecii": {
+    "name": "EciI",
+    "rseq": "GGCGGANNNNNNNNNNN",
+    "fcut": 17,
+    "rcut": 15
+  },
+  "eco53ki": {
+    "name": "Eco53kI",
+    "rseq": "GAGCTC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "econi": {
+    "name": "EcoNI",
+    "rseq": "CCTNNNNNAGG",
+    "fcut": 5,
+    "rcut": 6
+  },
+  "ecoo109i": {
+    "name": "EcoO109I",
+    "rseq": "RGGNCCY",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "ecori": {
+    "name": "EcoRI",
+    "rseq": "GAATTC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "ecorv": {
+    "name": "EcoRV",
+    "rseq": "GATATC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "esp3i": {
+    "name": "Esp3I",
+    "rseq": "CGTCTCNNNNN",
+    "fcut": 7,
+    "rcut": 11
+  },
+  "fati": {
+    "name": "FatI",
+    "rseq": "CATG",
+    "fcut": 0,
+    "rcut": 4
+  },
+  "faui": {
+    "name": "FauI",
+    "rseq": "CCCGCNNNNNN",
+    "fcut": 9,
+    "rcut": 11
+  },
+  "fnu4hi": {
+    "name": "Fnu4HI",
+    "rseq": "GCNGC",
+    "fcut": 2,
+    "rcut": 3
+  },
+  "foki": {
+    "name": "FokI",
+    "rseq": "GGATGNNNNNNNNNNNNN",
+    "fcut": 14,
+    "rcut": 18
+  },
+  "fsei": {
+    "name": "FseI",
+    "rseq": "GGCCGGCC",
+    "fcut": 6,
+    "rcut": 2
+  },
+  "fspei": {
+    "name": "FspEI",
+    "rseq": "CmCNNNNNNNNNNNNNNNN",
+    "fcut": 15,
+    "rcut": 19
+  },
+  "fspi": {
+    "name": "FspI",
+    "rseq": "TGCGCA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "haeii": {
+    "name": "HaeII",
+    "rseq": "RGCGCY",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "haeiii": {
+    "name": "HaeIII",
+    "rseq": "GGCC",
+    "fcut": 2,
+    "rcut": 2
+  },
+  "hgai": {
+    "name": "HgaI",
+    "rseq": "GACGCNNNNNNNNNN",
+    "fcut": 10,
+    "rcut": 15
+  },
+  "hhai": {
+    "name": "HhaI",
+    "rseq": "GCGC",
+    "fcut": 3,
+    "rcut": 1
+  },
+  "hincii": {
+    "name": "HincII",
+    "rseq": "GTYRAC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "hindiii": {
+    "name": "HindIII",
+    "rseq": "AAGCTT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "hinfi": {
+    "name": "HinfI",
+    "rseq": "GANTC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "hinp1i": {
+    "name": "HinP1I",
+    "rseq": "GCGC",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "hpai": {
+    "name": "HpaI",
+    "rseq": "GTTAAC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "hpaii": {
+    "name": "HpaII",
+    "rseq": "CCGG",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "hphi": {
+    "name": "HphI",
+    "rseq": "GGTGANNNNNNNN",
+    "fcut": 13,
+    "rcut": 12
+  },
+  "hpy166ii": {
+    "name": "Hpy166II",
+    "rseq": "GTNNAC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "hpy188i": {
+    "name": "Hpy188I",
+    "rseq": "TCNGA",
+    "fcut": 3,
+    "rcut": 2
+  },
+  "hpy188iii": {
+    "name": "Hpy188III",
+    "rseq": "TCNNGA",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "hpy99i": {
+    "name": "Hpy99I",
+    "rseq": "CGWCG",
+    "fcut": 5,
+    "rcut": 0
+  },
+  "hpyav": {
+    "name": "HpyAV",
+    "rseq": "CCTTCNNNNNN",
+    "fcut": 11,
+    "rcut": 10
+  },
+  "hpych4iii": {
+    "name": "HpyCH4III",
+    "rseq": "ACNGT",
+    "fcut": 3,
+    "rcut": 2
+  },
+  "hpych4iv": {
+    "name": "HpyCH4IV",
+    "rseq": "ACGT",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "hpych4v": {
+    "name": "HpyCH4V",
+    "rseq": "TGCA",
+    "fcut": 2,
+    "rcut": 2
+  },
+  "kasi": {
+    "name": "KasI",
+    "rseq": "GGCGCC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "kpni": {
+    "name": "KpnI",
+    "rseq": "GGTACC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "lpnpi": {
+    "name": "LpnPI",
+    "rseq": "CmCDGNNNNNNNNNNNNNN",
+    "fcut": 15,
+    "rcut": 19
+  },
+  "mboi": {
+    "name": "MboI",
+    "rseq": "GATC",
+    "fcut": 0,
+    "rcut": 4
+  },
+  "mboii": {
+    "name": "MboII",
+    "rseq": "GAAGANNNNNNNN",
+    "fcut": 13,
+    "rcut": 12
+  },
+  "mfei": {
+    "name": "MfeI",
+    "rseq": "CAATTG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "mluci": {
+    "name": "MluCI",
+    "rseq": "AATT",
+    "fcut": 0,
+    "rcut": 4
+  },
+  "mlui": {
+    "name": "MluI",
+    "rseq": "ACGCGT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "mlyi": {
+    "name": "MlyI",
+    "rseq": "GAGTCNNNNN",
+    "fcut": 10,
+    "rcut": 10
+  },
+  "mmei": {
+    "name": "MmeI",
+    "rseq": "TCCRACNNNNNNNNNNNNNNNNNNNN",
+    "fcut": 26,
+    "rcut": 24
+  },
+  "mnli": {
+    "name": "MnlI",
+    "rseq": "CCTCNNNNNNN",
+    "fcut": 11,
+    "rcut": 10
+  },
+  "msci": {
+    "name": "MscI",
+    "rseq": "TGGCCA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "msei": {
+    "name": "MseI",
+    "rseq": "TTAA",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "msli": {
+    "name": "MslI",
+    "rseq": "CAYNNNNRTG",
+    "fcut": 5,
+    "rcut": 5
+  },
+  "mspa1i": {
+    "name": "MspA1I",
+    "rseq": "CMGCKG",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "mspi": {
+    "name": "MspI",
+    "rseq": "CCGG",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "mspji": {
+    "name": "MspJI",
+    "rseq": "mCNNRNNNNNNNNNNNNN",
+    "fcut": 14,
+    "rcut": 18
+  },
+  "mwoi": {
+    "name": "MwoI",
+    "rseq": "GCNNNNNNNGC",
+    "fcut": 7,
+    "rcut": 4
+  },
+  "naei": {
+    "name": "NaeI",
+    "rseq": "GCCGGC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "nari": {
+    "name": "NarI",
+    "rseq": "GGCGCC",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "ncii": {
+    "name": "NciI",
+    "rseq": "CCSGG",
+    "fcut": 2,
+    "rcut": 3
+  },
+  "ncoi": {
+    "name": "NcoI",
+    "rseq": "CCATGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "ndei": {
+    "name": "NdeI",
+    "rseq": "CATATG",
+    "fcut": 2,
+    "rcut": 4
+  },
+  "ngomiv": {
+    "name": "NgoMIV",
+    "rseq": "GCCGGC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "nhei": {
+    "name": "NheI",
+    "rseq": "GCTAGC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "nlaiii": {
+    "name": "NlaIII",
+    "rseq": "CATG",
+    "fcut": 4,
+    "rcut": 0
+  },
+  "nlaiv": {
+    "name": "NlaIV",
+    "rseq": "GGNNCC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "nmeaiii": {
+    "name": "NmeAIII",
+    "rseq": "GCCGAGNNNNNNNNNNNNNNNNNNNN",
+    "fcut": 26,
+    "rcut": 25
+  },
+  "noti": {
+    "name": "NotI",
+    "rseq": "GCGGCCGC",
+    "fcut": 2,
+    "rcut": 6
+  },
+  "nrui": {
+    "name": "NruI",
+    "rseq": "TCGCGA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "nsii": {
+    "name": "NsiI",
+    "rseq": "ATGCAT",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "nspi": {
+    "name": "NspI",
+    "rseq": "RCATGY",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "paci": {
+    "name": "PacI",
+    "rseq": "TTAATTAA",
+    "fcut": 5,
+    "rcut": 3
+  },
+  "paer7i": {
+    "name": "PaeR7I",
+    "rseq": "CTCGAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "pcii": {
+    "name": "PciI",
+    "rseq": "ACATGT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "pflfi": {
+    "name": "PflFI",
+    "rseq": "GACNNNGTC",
+    "fcut": 4,
+    "rcut": 5
+  },
+  "pflmi": {
+    "name": "PflMI",
+    "rseq": "CCANNNNNTGG",
+    "fcut": 7,
+    "rcut": 4
+  },
+  "plei": {
+    "name": "PleI",
+    "rseq": "GAGTCNNNNN",
+    "fcut": 9,
+    "rcut": 10
+  },
+  "pluti": {
+    "name": "PluTI",
+    "rseq": "GGCGCC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "pmei": {
+    "name": "PmeI",
+    "rseq": "GTTTAAAC",
+    "fcut": 4,
+    "rcut": 4
+  },
+  "pmli": {
+    "name": "PmlI",
+    "rseq": "CACGTG",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "ppumi": {
+    "name": "PpuMI",
+    "rseq": "RGGWCCY",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "pshai": {
+    "name": "PshAI",
+    "rseq": "GACNNNNGTC",
+    "fcut": 5,
+    "rcut": 5
+  },
+  "psii": {
+    "name": "PsiI",
+    "rseq": "TTATAA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "pspgi": {
+    "name": "PspGI",
+    "rseq": "CCWGG",
+    "fcut": 0,
+    "rcut": 5
+  },
+  "pspomi": {
+    "name": "PspOMI",
+    "rseq": "GGGCCC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "pspxi": {
+    "name": "PspXI",
+    "rseq": "VCTCGAGB",
+    "fcut": 2,
+    "rcut": 6
+  },
+  "psti": {
+    "name": "PstI",
+    "rseq": "CTGCAG",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "pvui": {
+    "name": "PvuI",
+    "rseq": "CGATCG",
+    "fcut": 4,
+    "rcut": 2
+  },
+  "pvuii": {
+    "name": "PvuII",
+    "rseq": "CAGCTG",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "rsai": {
+    "name": "RsaI",
+    "rseq": "GTAC",
+    "fcut": 2,
+    "rcut": 2
+  },
+  "rsrii": {
+    "name": "RsrII",
+    "rseq": "CGGWCCG",
+    "fcut": 2,
+    "rcut": 5
+  },
+  "saci": {
+    "name": "SacI",
+    "rseq": "GAGCTC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "sacii": {
+    "name": "SacII",
+    "rseq": "CCGCGG",
+    "fcut": 4,
+    "rcut": 2
+  },
+  "sali": {
+    "name": "SalI",
+    "rseq": "GTCGAC",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "sapi": {
+    "name": "SapI",
+    "rseq": "GCTCTTCNNNN",
+    "fcut": 8,
+    "rcut": 11
+  },
+  "sau3ai": {
+    "name": "Sau3AI",
+    "rseq": "GATC",
+    "fcut": 0,
+    "rcut": 4
+  },
+  "sau96i": {
+    "name": "Sau96I",
+    "rseq": "GGNCC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "sbfi": {
+    "name": "SbfI",
+    "rseq": "CCTGCAGG",
+    "fcut": 6,
+    "rcut": 2
+  },
+  "scai": {
+    "name": "ScaI",
+    "rseq": "AGTACT",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "scrfi": {
+    "name": "ScrFI",
+    "rseq": "CCNGG",
+    "fcut": 2,
+    "rcut": 3
+  },
+  "sexai": {
+    "name": "SexAI",
+    "rseq": "ACCWGGT",
+    "fcut": 1,
+    "rcut": 6
+  },
+  "sfani": {
+    "name": "SfaNI",
+    "rseq": "GCATCNNNNNNNNN",
+    "fcut": 10,
+    "rcut": 14
+  },
+  "sfci": {
+    "name": "SfcI",
+    "rseq": "CTRYAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "sfii": {
+    "name": "SfiI",
+    "rseq": "GGCCNNNNNGGCC",
+    "fcut": 8,
+    "rcut": 5
+  },
+  "sfoi": {
+    "name": "SfoI",
+    "rseq": "GGCGCC",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "sgrai": {
+    "name": "SgrAI",
+    "rseq": "CRCCGGYG",
+    "fcut": 2,
+    "rcut": 6
+  },
+  "smai": {
+    "name": "SmaI",
+    "rseq": "CCCGGG",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "smli": {
+    "name": "SmlI",
+    "rseq": "CTYRAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "snabi": {
+    "name": "SnaBI",
+    "rseq": "TACGTA",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "spei": {
+    "name": "SpeI",
+    "rseq": "ACTAGT",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "sphi": {
+    "name": "SphI",
+    "rseq": "GCATGC",
+    "fcut": 5,
+    "rcut": 1
+  },
+  "srfi": {
+    "name": "SrfI",
+    "rseq": "GCCCGGGC",
+    "fcut": 4,
+    "rcut": 4
+  },
+  "sspi": {
+    "name": "SspI",
+    "rseq": "AATATT",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "stui": {
+    "name": "StuI",
+    "rseq": "AGGCCT",
+    "fcut": 3,
+    "rcut": 3
+  },
+  "styd4i": {
+    "name": "StyD4I",
+    "rseq": "CCNGG",
+    "fcut": 0,
+    "rcut": 5
+  },
+  "styi": {
+    "name": "StyI",
+    "rseq": "CCWWGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "swai": {
+    "name": "SwaI",
+    "rseq": "ATTTAAAT",
+    "fcut": 4,
+    "rcut": 4
+  },
+  "taqi": {
+    "name": "TaqI",
+    "rseq": "TCGA",
+    "fcut": 1,
+    "rcut": 3
+  },
+  "tfii": {
+    "name": "TfiI",
+    "rseq": "GAWTC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "tsei": {
+    "name": "TseI",
+    "rseq": "GCWGC",
+    "fcut": 1,
+    "rcut": 4
+  },
+  "tsp45i": {
+    "name": "Tsp45I",
+    "rseq": "GTSAC",
+    "fcut": 0,
+    "rcut": 5
+  },
+  "tspmi": {
+    "name": "TspMI",
+    "rseq": "CCCGGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "tspri": {
+    "name": "TspRI",
+    "rseq": "NNCASTGNN",
+    "fcut": 9,
+    "rcut": 0
+  },
+  "tth111i": {
+    "name": "Tth111I",
+    "rseq": "GACNNNGTC",
+    "fcut": 4,
+    "rcut": 5
+  },
+  "xbai": {
+    "name": "XbaI",
+    "rseq": "TCTAGA",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "xcmi": {
+    "name": "XcmI",
+    "rseq": "CCANNNNNNNNNTGG",
+    "fcut": 8,
+    "rcut": 7
+  },
+  "xhoi": {
+    "name": "XhoI",
+    "rseq": "CTCGAG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "xmai": {
+    "name": "XmaI",
+    "rseq": "CCCGGG",
+    "fcut": 1,
+    "rcut": 5
+  },
+  "xmni": {
+    "name": "XmnI",
+    "rseq": "GAANNNNTTC",
+    "fcut": 5,
+    "rcut": 5
+  },
+  "zrai": {
+    "name": "ZraI",
+    "rseq": "GACGTC",
+    "fcut": 3,
+    "rcut": 3
+  }
+}

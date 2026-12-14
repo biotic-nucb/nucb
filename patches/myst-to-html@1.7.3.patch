@@ -1,0 +1,10 @@
+diff --git a/dist/utils.js b/dist/utils.js
+index faf03cd89cd6a8767f044cabae050b09ab12691f..9bcbc79023d7f8efb33c107e2a65af8e878bb814 100644
+--- a/dist/utils.js
++++ b/dist/utils.js
+@@ -1,4 +1,4 @@
+-import { escapeHtml } from 'markdown-it/lib/common/utils.js';
++import { escapeHtml } from 'markdown-it/lib/common/utils.mjs';
+ const HTML_EMPTY_ELEMENTS = new Set([
+     'area',
+     'base',

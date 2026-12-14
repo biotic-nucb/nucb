@@ -1,0 +1,22 @@
+{
+  "name": "nucb",
+  "version": "0.1.0",
+  "description": "Read assigned NucleusB editorial drafts and submit document proposals for human review.",
+  "author": {
+    "name": "NucleusB"
+  },
+  "interface": {
+    "displayName": "NucleusB",
+    "shortDescription": "Review editorial drafts and propose document changes.",
+    "longDescription": "Connect to NucleusB with OAuth to open assigned Drafts and commit staged Markdown document proposals for human review. Raw document and asset bytes move through Draft-scoped HTTP endpoints, never MCP. The plugin cannot publish documents.",
+    "developerName": "NucleusB",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "Open my NucleusB Draft using the Draft ID I provide.",
+      "Stage the requested document and immutable assets for my NucleusB Draft.",
+      "Commit my NucleusB Draft and return its per-document proposal IDs."
+    ]
+  },
+  "mcpServers": "./.mcp.json"
+}

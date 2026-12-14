@@ -1,0 +1,20 @@
+aws_region            = "us-west-2"
+environment           = "production"
+project               = "nucb"
+# The public site uses the root path. Changing it later changes OAuth
+# identifiers and links, so choose before inviting users.
+prototype_path        = "/"
+ssh_public_key_path   = "/absolute/path/to/id_ed25519.pub"
+# Replace this documentation address with your operator's public egress CIDR.
+ssh_allowed_cidr      = "198.51.100.10/32"
+instance_type         = "t4g.small"
+# Required for production. Confirm the SNS email invitation after the deploy.
+backup_alert_email    = "operator@example.com"
+# Set the one canonical hostname, then apply once with enabled=false to request
+# an ACM certificate. Add its validation CNAME in the DNS-owning Route 53 zone.
+# After ACM reports ISSUED, set enabled=true and run a full production deploy.
+custom_domain_name    = "app.example.com"
+custom_domain_enabled = false
+# Optional. Publish the ses_dkim_records outputs and request SES production
+# access in this region before enabling delivery to unverified recipients.
+# ses_email_domain = "example.com"

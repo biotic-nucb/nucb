@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nucb
+      POSTGRES_USER: nucb
+      POSTGRES_PASSWORD: ${database_password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nucb -d nucb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: $${APP_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_HOST: db
+      DATABASE_NAME: nucb
+      DATABASE_USER: nucb
+      DATABASE_PASSWORD: ${database_password}
+      PROTOTYPE_PATH: ${prototype_path}
+      API_PUBLIC_URL: $${API_PUBLIC_URL}
+      WORKSPACE_ORIGIN: $${WORKSPACE_ORIGIN}
+      WORKSPACE_HOST: $${WORKSPACE_HOST}
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres-data:

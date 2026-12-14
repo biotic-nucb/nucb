@@ -1,0 +1,41 @@
+{
+  "name": "nucb",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @nucb/viewers build && pnpm --filter './packages/**' build && concurrently -n api,web,workspace -c blue,green,magenta \"pnpm --filter @nucb/api dev\" \"pnpm --filter @nucb/web dev\" \"WORKSPACE_DEV=1 pnpm --filter @nucb/web dev\"",
+    "build": "pnpm -r build && node viewers/check-deployment.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:unit": "pnpm -r test",
+    "test:api": "pnpm --filter @nucb/api test",
+    "test:web": "pnpm --filter @nucb/web test",
+    "test:integration": "dotenv -e .env -- pnpm --filter @nucb/api test:integration",
+    "test:e2e": "pnpm --filter @nucb/web test:e2e",
+    "db:migrate": "dotenv -e .env -- pnpm --filter @nucb/database prisma:migrate",
+    "db:migrate:dev": "dotenv -e .env -- pnpm --filter @nucb/database prisma:migrate:dev",
+    "db:init": "dotenv -e .env -- pnpm --filter @nucb/database initialize",
+    "db:reset": "./scripts/dev-db-reset.sh",
+    "export": "dotenv -e .env -- pnpm --filter @nucb/api export",
+    "deploy:aws": "./deploy/aws-deploy.sh",
+    "deploy:aws:bootstrap": "./deploy/aws-bootstrap-state.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.35.0",
+    "concurrently": "^9.2.1",
+    "dotenv-cli": "^11.0.0",
+    "eslint": "^9.35.0",
+    "globals": "^17.12.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.43.0"
+  }
+}

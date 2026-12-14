@@ -1,0 +1,49 @@
+{
+  "name": "@nucb/api",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "NODE_ENV=development DEV_USER_SWITCHING=true tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "RUN_INTEGRATION=1 vitest run --no-file-parallelism test/*.integration.test.ts",
+    "export": "tsx src/export.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1129.0",
+    "@aws-sdk/client-sesv2": "^3.1175.0",
+    "@fastify/cors": "^11.1.0",
+    "@fastify/formbody": "8.0.2",
+    "@fastify/multipart": "^10.1.1",
+    "@fastify/swagger": "^9.5.1",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@nucb/contracts": "workspace:*",
+    "@nucb/database": "workspace:*",
+    "@sinclair/typebox": "^0.34.41",
+    "diff": "9.0.0",
+    "dotenv": "^16.6.1",
+    "fastify": "^5.12.9",
+    "fflate": "0.8.2",
+    "myst-common": "^1.10.0",
+    "myst-parser": "^1.7.3",
+    "nodemailer": "^10.6.6",
+    "node-diff3": "^3.2.1",
+    "sanitize-html": "^2.17.7",
+    "sharp": "^0.35.6",
+    "zod": "4.6.7",
+    "@nucb/myst": "workspace:*",
+    "@nucb/viewers": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.1",
+    "@types/nodemailer": "^8.0.2",
+    "@types/sanitize-html": "^2.16.1",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

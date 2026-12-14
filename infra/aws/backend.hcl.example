@@ -1,0 +1,7 @@
+# Copy to backend.hcl (which is ignored) after creating a dedicated state bucket.
+# Do not share a state file between staging and production.
+bucket       = "replace-with-your-terraform-state-bucket"
+key          = "nucb/staging/terraform.tfstate"
+region       = "us-west-2"
+encrypt      = true
+use_lockfile = true

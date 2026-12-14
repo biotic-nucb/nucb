@@ -1,0 +1,62 @@
+/* Shared exclusive view selector: adjacent segments inside one outline. */
+.segmented-control {
+  display: inline-flex;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+.segmented-control > :is(a, button) {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  transform: none;
+}
+.segmented-control > :is(a, button) + :is(a, button) {
+  border-left: 1px solid var(--line);
+}
+.segmented-control > :first-child {
+  border-radius: 0.35rem 0 0 0.35rem;
+}
+.segmented-control > :last-child {
+  border-radius: 0 0.35rem 0.35rem 0;
+}
+.segmented-control > :is(a, button):hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-soft);
+  text-decoration: none;
+}
+.segmented-control > :is([aria-current="page"], [aria-pressed="true"]) {
+  color: white;
+  background: var(--brand-fill);
+}
+.segmented-control
+  > :is([aria-current="page"], [aria-pressed="true"]):hover:not(:disabled) {
+  color: white;
+  background: var(--brand-fill-hover);
+}
+.segmented-control > button:disabled {
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+.segmented-control > :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+@media (max-width: 600px) {
+  .segmented-control > :is(a, button) {
+    min-height: 2.75rem;
+  }
+}

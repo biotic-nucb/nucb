@@ -1,0 +1,72 @@
+{
+  auto_https off
+  admin off
+}
+
+:8080 {
+  header {
+    X-Robots-Tag "noindex, nofollow, noarchive"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "no-referrer"
+    # Preserve the API's validated per-client OAuth consent policy; otherwise
+    # use this default. Two enforced policies would still block the callback.
+    ?Content-Security-Policy "default-src 'self'; img-src 'self' blob: https:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'"
+  }
+
+  # The workspace hostname exposes only its scoped API and rendering bundles.
+  @workspace host {$WORKSPACE_HOST}
+  handle @workspace {
+    @workspace_api path {$PROTOTYPE_PATH}/api/v1/workspace/* {$PROTOTYPE_PATH}/api/v1/viewers {$PROTOTYPE_PATH}/api/v1/viewers/*
+    handle @workspace_api {
+      uri strip_prefix {$PROTOTYPE_PATH}
+      reverse_proxy 127.0.0.1:3000
+    }
+    @workspace_files path {$PROTOTYPE_PATH}/workspace/* {$PROTOTYPE_PATH}/assets/* {$PROTOTYPE_PATH}/viewer-bundles/*
+    handle @workspace_files {
+      uri strip_prefix {$PROTOTYPE_PATH}
+      header Cache-Control "private, no-store"
+      root * /app/apps/web/dist
+      try_files {path} /index.html
+      file_server
+    }
+    respond "Not found" 404
+  }
+
+  # Backup control routes are only reachable through a loopback call inside
+  # the app container; never proxy them from CloudFront or the host listener.
+  @internal path /internal/*
+  respond @internal "Not found" 404
+
+  # The prefix is a disclosure control, not authentication. It deliberately
+  # applies to the API as well as the browser application.
+  # RFC 9728 and RFC 8414 put well-known metadata before a pathful resource
+  # or issuer. Rewrite those public standard paths to the API's fixed routes.
+  @protected_metadata path /.well-known/oauth-protected-resource{$PROTOTYPE_PATH}/mcp
+  handle @protected_metadata {
+    rewrite * /.well-known/oauth-protected-resource/mcp
+    reverse_proxy 127.0.0.1:3000
+  }
+
+  @authorization_metadata path /.well-known/oauth-authorization-server{$PROTOTYPE_PATH}
+  handle @authorization_metadata {
+    rewrite * /.well-known/oauth-authorization-server
+    reverse_proxy 127.0.0.1:3000
+  }
+
+  # Published Markdown must reach the API rather than the browser's HTML fallback.
+  # Keep /documents/{id} and its browser subpages on the web app.
+  @api path {$PROTOTYPE_PATH}/api/* {$PROTOTYPE_PATH}/oauth/* {$PROTOTYPE_PATH}/mcp {$PROTOTYPE_PATH}/drafts {$PROTOTYPE_PATH}/drafts/* {$PROTOTYPE_PATH}/proposal-edits {$PROTOTYPE_PATH}/proposal-edits/* {$PROTOTYPE_PATH}/assets/asset_* {$PROTOTYPE_PATH}/documents/*.md {$PROTOTYPE_PATH}/documents/*/versions/*/*.md
+  handle @api {
+    uri strip_prefix {$PROTOTYPE_PATH}
+    reverse_proxy 127.0.0.1:3000
+  }
+
+  redir {$PROTOTYPE_PATH} {$PROTOTYPE_PATH}/ 308
+  handle_path {$PROTOTYPE_PATH}/* {
+    root * /app/apps/web/dist
+    try_files {path} /index.html
+    file_server
+  }
+
+  respond "Not found" 404
+}

@@ -1,0 +1,70 @@
+.settings-menu {
+  position: relative;
+}
+.settings-trigger.button {
+  width: 2rem;
+  padding: 0.35rem;
+}
+.settings-trigger[aria-expanded="true"] {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+}
+.settings-dropdown {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 0;
+  z-index: 10;
+  width: 14rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 15%);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.settings-heading {
+  margin: 0 0 0.8rem;
+  font-weight: 700;
+}
+.settings-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.theme-switch {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  width: 2.5rem;
+  min-height: 1.4rem;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 2rem;
+  background: var(--muted);
+}
+.theme-switch:hover {
+  border-color: var(--ink);
+  background: var(--muted);
+}
+.theme-switch[aria-checked="true"] {
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+}
+.theme-switch-thumb {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: white;
+  transition: transform 150ms ease;
+}
+.theme-switch[aria-checked="true"] .theme-switch-thumb {
+  transform: translateX(1.05rem);
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-switch-thumb {
+    transition: none;
+  }
+}

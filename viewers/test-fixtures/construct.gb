@@ -1,0 +1,14 @@
+LOCUS       CONSTRUCT                 36 bp    DNA     circular
+DEFINITION  Small annotated test construct.
+FEATURES             Location/Qualifiers
+     source          1..36
+     promoter        1..6
+                     /label="Test promoter"
+                     /ApEinfo_fwdcolor="#ff0000"
+     CDS             complement(7..24)
+                     /gene="Test CDS"
+     misc_feature    join(31..36,1..3)
+                     /label="Origin crossing"
+ORIGIN
+        1 atgaaagaat tctttgggcc caaatgcgta cgtacg
+//

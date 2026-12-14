@@ -1,0 +1,26 @@
+{
+  "name": "@nucb/myst",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nucb/contracts": "workspace:*",
+    "myst-parser": "1.7.3",
+    "myst-common": "1.10.0",
+    "myst-transforms": "1.3.50",
+    "unified": "^10.1.2",
+    "vfile": "^5.3.7",
+    "@nucb/viewers": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}

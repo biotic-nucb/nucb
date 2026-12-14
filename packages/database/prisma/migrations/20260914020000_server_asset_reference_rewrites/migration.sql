@@ -1,0 +1,2 @@
+ALTER TABLE "assets"
+ADD COLUMN "source_aliases" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

@@ -1,0 +1,168 @@
+import { expect, test } from "@playwright/test";
+
+const docGuid = "doc_XFYR4EV86J";
+const authorId = "00000000-0000-4000-8000-000000000001";
+const commentId = "00000000-0000-4000-8000-000000000002";
+const timestamp = "2026-10-23T14:00:00.000Z";
+const comment = {
+  id: commentId,
+  documentId: docGuid,
+  body: "Add examples to this style guide.",
+  disposition: "open",
+  closureReason: null,
+  currentAnchor: null,
+  anchorHealth: "unanchored",
+  anchorFailureCode: null,
+  safeExcerpt: "",
+  rowVersion: 1,
+  author: "demoauthor",
+  authorId,
+  agentName: "Review agent",
+  createdAt: timestamp,
+  updatedAt: timestamp,
+};
+
+test("creates a general page comment on someone else's style guide", async ({
+  page,
+}) => {
+  let created = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    let body: unknown = { items: [] };
+    if (path.endsWith("/auth/me"))
+      body = {
+        id: authorId,
+        displayName: "demoauthor",
+        email: "demoauthor@example.com",
+        emailVerified: true,
+      };
+    else if (path === `/api/v1/documents/${docGuid}`)
+      body = {
+        id: docGuid,
+        title: "Definition style guide",
+        slug: "definition-specification",
+        documentType: "document_spec",
+        owner: "system",
+        canEditDirectly: false,
+        currentVersion: 3,
+        contentMyst:
+          "# Definition style guide\n\nExplain the document conventions.\n",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+    else if (path.endsWith("/comments")) {
+      if (route.request().method() === "POST") {
+        expect(route.request().postDataJSON()).toEqual({
+          body: comment.body,
+          baseRevision: 3,
+          anchor: null,
+        });
+        created = true;
+        body = comment;
+      } else body = { items: created ? [comment] : [] };
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+  await page.goto(`/documents/${docGuid}`);
+  await page
+    .getByRole("button", { name: "Comment on page", exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "Your comment" }).fill(comment.body);
+  await page.getByRole("button", { name: "Add comment", exact: true }).click();
+  const card = page.locator(".comment-card");
+  await expect(card).toContainText(comment.body);
+  await expect(card.locator(".record-metadata")).toContainText(
+    "General page comment",
+  );
+  await expect(card.locator(".comment-help")).toHaveCount(0);
+  await expect(card).toContainText("demoauthor via Review agent");
+  await expect(card.getByRole("blockquote")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Your comment" })).toHaveCount(
+    0,
+  );
+});
+
+test("reviews pending comments across pages, loads more and closes feedback", async ({
+  page,
+}) => {
+  let closed = false;
+  const scopes: string[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    let body: unknown = { items: [] };
+    if (url.pathname.endsWith("/auth/me"))
+      body = {
+        id: authorId,
+        displayName: "demoauthor",
+        email: "demoauthor@example.com",
+        emailVerified: true,
+      };
+    else if (url.pathname.endsWith("/comments/pending")) {
+      scopes.push(url.searchParams.get("scope")!);
+      const secondPage = url.searchParams.has("cursor");
+      body = {
+        items: closed
+          ? []
+          : [
+              {
+                ...comment,
+                id: secondPage
+                  ? "00000000-0000-4000-8000-000000000003"
+                  : commentId,
+                body: secondPage ? "Clarify these conventions." : comment.body,
+                document: {
+                  id: docGuid,
+                  title: "Definition style guide",
+                  documentType: "document_spec",
+                },
+                canClose: true,
+              },
+            ],
+        nextCursor: !closed && !secondPage ? commentId : null,
+      };
+    } else if (url.pathname.endsWith(`/comments/${commentId}/close`)) {
+      expect(route.request().postDataJSON()).toEqual({ rowVersion: 1 });
+      closed = true;
+      body = { ...comment, disposition: "closed" };
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+  await page.goto("/work?view=discussions");
+  await expect(page.getByRole("heading", { name: "Your work" })).toBeVisible();
+  await expect(page.getByText(comment.body, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Definition style guide" }),
+  ).toHaveAttribute("href", `/documents/${docGuid}#comment-${commentId}`);
+  await expect(
+    page.getByRole("combobox", { name: "Comment collection" }),
+  ).toHaveCount(0);
+  await expect.poll(() => scopes.at(-1)).toBe("mine");
+  await expect(
+    page.getByRole("button", { name: "Publish all drafts", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Load more comments", exact: true })
+    .click();
+  await expect(
+    page.getByText("Clarify these conventions.", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "/tmp/biotic-pending-comments.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Close", exact: true })
+    .first()
+    .click();
+  await expect(
+    page.getByText("No open discussions on your documents or comments.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});

@@ -1,0 +1,7 @@
+# Preserve the checksums of already-applied migrations.
+packages/database/prisma/migrations/20261022000000_saved_document_edits/migration.sql whitespace=-blank-at-eof
+packages/database/prisma/migrations/20261027190000_draft_workspace/migration.sql whitespace=-blank-at-eof
+
+# Preserve the upstream distribution and license text byte for byte.
+viewers/seqviz/1/dist/** whitespace=-blank-at-eol
+viewers/seqviz/1/.biotic/licenses/** whitespace=-blank-at-eof

@@ -1,0 +1,27 @@
+Too mcuh "It" refering to the document
+
+The document should distinguish a component’s functional identity from its particular implementation. Multiple components may provide the same function but differ in composition, performance, compatibility, or provenance.
+    A little squirrely
+
+ideintiy
+    be more claea rbaout expectation of versioning
+
+
+fucimtiopn bondaries
+    There shoudl be rerefences to standard pages
+
+stnadards for separation of the dianogis (details0 vs general)
+
+
+quantitives behavor
+    Seems like examles
+
+requiremenrs desinf rules
+    the bullets are unclerar "from"
+
+"physical and functional composition" shoudl be
+    physical -OR- functional composition
+
+add a new daa 1 page
+
+Tweak the componet ot uniqe to building cells

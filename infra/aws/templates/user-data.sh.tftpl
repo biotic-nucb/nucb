@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y docker awscli rsync cronie
+systemctl enable --now docker
+systemctl enable --now crond
+usermod -aG docker ec2-user
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod 755 /usr/local/lib/docker/cli-plugins/docker-compose
+mkdir -p /opt/nucb/app
+chown -R ec2-user:ec2-user /opt/nucb
+chmod 750 /opt/nucb
+
+cat > /opt/nucb/.env <<'EOF'
+POSTGRES_PASSWORD=${database_password}
+PROTOTYPE_PATH=${prototype_path}
+ASSET_S3_BUCKET=${asset_bucket}
+BACKUP_S3_BUCKET=${backup_bucket}
+BACKUP_S3_PREFIX=${backup_prefix}
+BACKUP_SENTINEL_TOKEN=${backup_token}
+NUCB_DEPLOYMENT_ENVIRONMENT=${environment}
+AWS_REGION=${aws_region}
+EOF
+chown ec2-user:ec2-user /opt/nucb/.env
+chmod 600 /opt/nucb/.env
+
+cat > /usr/local/bin/nucb-backup <<'EOF'
+#!/bin/bash
+set -euo pipefail
+exec /opt/nucb/app/deploy/backup.sh "$${1:-daily}"
+EOF
+chmod 700 /usr/local/bin/nucb-backup
+
+mkdir -p /etc/cron.d
+mkdir -p /var/log/nucb
+install -m 0660 -o ec2-user -g ec2-user /dev/null /var/lock/nucb-backup.lock
+cat > /etc/cron.d/nucb-backup <<'EOF'
+17 3 * * * root /usr/local/bin/nucb-backup daily >> /var/log/nucb/backup-cron.log 2>&1
+EOF
