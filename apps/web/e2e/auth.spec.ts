@@ -40,7 +40,7 @@ test("redirects a signed-out user to login and returns after authentication", as
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page).toHaveURL("/documents");
+  await expect(page).toHaveURL("/");
   await expect(page.getByText("Ada Lovelace")).toBeVisible();
 });
 

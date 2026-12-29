@@ -61,6 +61,7 @@ model User {
   passwordResetTokens      PasswordResetToken[]
   problemReports           ProblemReport[]
   documentOwnerships       DocumentOwner[]               @relation("document_owner")
+  draftOwnerships          DraftOwner[]
   grantedOwnerships        DocumentOwner[]               @relation("ownership_grantor")
   grantedGroupOwnerships   DocumentGroupOwner[]
   sentOwnershipInvitations DocumentOwnershipInvitation[] @relation("ownership_inviter")
@@ -83,6 +84,7 @@ model UserGroup {
   children       UserGroup[]          @relation("UserGroupNesting")
   parents        UserGroup[]          @relation("UserGroupNesting")
   ownedDocuments DocumentGroupOwner[]
+  ownedDrafts    DraftGroupOwner[]
 
   @@index([creatorId, createdAt])
   @@map("user_groups")
@@ -243,6 +245,8 @@ enum AccessChangeKind {
   group_removed
   document_added
   document_removed
+  draft_added
+  draft_removed
 }
 
 model AccessChangeEmail {
@@ -761,9 +765,35 @@ model Draft {
   previewCommentEvents DraftPreviewCommentEvent[]
   workspaceGrants      DraftWorkspaceGrant[]
   workingDocuments     DocumentWorkingDraft[]
+  owners               DraftOwner[]
+  groupOwners          DraftGroupOwner[]
 
   @@index([assignedTo, status, expiresAt])
   @@map("drafts")
+}
+
+model DraftOwner {
+  draftId String   @map("draft_id") @db.VarChar(16)
+  userId  String   @map("user_id") @db.Uuid
+  addedAt DateTime @default(now()) @map("added_at")
+  draft   Draft    @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([draftId, userId])
+  @@index([userId, draftId])
+  @@map("draft_owners")
+}
+
+model DraftGroupOwner {
+  draftId String    @map("draft_id") @db.VarChar(16)
+  groupId String    @map("group_id") @db.Uuid
+  addedAt DateTime  @default(now()) @map("added_at")
+  draft   Draft     @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  group   UserGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([draftId, groupId])
+  @@index([groupId, draftId])
+  @@map("draft_group_owners")
 }
 
 // A personal default, not an exclusive document lock. Other owners keep their

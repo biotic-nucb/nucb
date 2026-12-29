@@ -995,6 +995,46 @@ integration("document HTTP lifecycle", () => {
     });
   });
 
+  it("returns each published comment once across cursor pages", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      payload: {
+        slug: `paged-feedback-${randomUUID()}`,
+        documentType: "definition",
+        contentMyst: "# Paged feedback\n\nA document with two comments.\n",
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const documentId = created.json().id as string;
+    documentIds.push(documentId);
+    const endpoint = `/api/v1/documents/${documentId}/comments`;
+    const commentIds: string[] = [];
+    for (const body of ["First comment", "Second comment"]) {
+      const comment = await app.inject({
+        method: "POST",
+        url: endpoint,
+        payload: { body, baseRevision: 1, anchor: null },
+      });
+      expect(comment.statusCode, comment.body).toBe(201);
+      commentIds.push(comment.json().id);
+    }
+
+    const first = await app.inject({ method: "GET", url: `${endpoint}?limit=1` });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().items).toHaveLength(1);
+    const firstId = first.json().items[0].id;
+    expect(first.json().nextCursor).toBe(firstId);
+    const second = await app.inject({
+      method: "GET",
+      url: `${endpoint}?limit=1&cursor=${firstId}`,
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().items).toHaveLength(1);
+    expect(second.json().nextCursor).toBeNull();
+    expect([firstId, second.json().items[0].id].sort()).toEqual(commentIds.sort());
+  });
+
   it.each(["component", "definition", "document_spec"] as const)(
     "creates %s AI drafts without a live placeholder document",
     async (documentType) => {

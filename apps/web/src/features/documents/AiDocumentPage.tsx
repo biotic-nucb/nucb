@@ -213,10 +213,8 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
 
   return (
     <main id="main-content" className="narrow editorial-page">
-      <DocumentBackNavigation
-        to={editing ? `/documents/${document?.id}` : "/documents"}
-      >
-        {editing ? "← Back to document" : "← All documents"}
+      <DocumentBackNavigation to={editing ? `/documents/${document?.id}` : "/"}>
+        {editing ? "← Back to document" : "← Home"}
       </DocumentBackNavigation>
       {!editing ? (
         <div className="page-heading">
@@ -253,6 +251,8 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
             <span>Document type</span>
             <select
               autoFocus
+              required
+              aria-invalid={!documentType}
               value={documentType}
               disabled={!canCreate || create.isPending}
               onChange={(event) =>
@@ -294,10 +294,8 @@ function AiDocumentWorkspace({
 }) {
   return (
     <main id="main-content" className="narrow editorial-page">
-      <DocumentBackNavigation
-        to={editing ? `/documents/${document.id}` : "/documents"}
-      >
-        {editing ? "← Back to document" : "← All documents"}
+      <DocumentBackNavigation to={editing ? `/documents/${document.id}` : "/"}>
+        {editing ? "← Back to document" : "← Home"}
       </DocumentBackNavigation>
       <div className="page-heading">
         <p className="eyebrow">
@@ -311,12 +309,14 @@ function AiDocumentWorkspace({
             ? "Your agent draft is ready. The agent will propose edits to this document for your review."
             : "Your agent draft is ready. The reserved document stays temporary until the preview is approved and its proposal is later accepted."}
         </p>
-        <p>
-          <strong>Draft ID:</strong> <code>{draftId}</code>
-        </p>
+        {!editing ? (
+          <p>
+            <strong>Draft ID:</strong> <code>{draftId}</code>
+          </p>
+        ) : null}
       </div>
       {!editing ? <PublicPostingNotice /> : null}
-      <AgentMcpWorkflow mcpUrl={mcpUrl()} draftId={draftId} />
+      <AgentMcpWorkflow mcpUrl={mcpUrl()} draftId={draftId} inline={editing} />
       <div className="form-actions">
         <Link className="button" to={`/editorial-drafts/${draftId}/preview`}>
           Open draft preview

@@ -8,6 +8,13 @@ import {
   issueWorkspaceLink,
   workspaceProvenance,
 } from "../workspace/access.js";
+import {
+  assertSharedDraftEditor,
+  canShareNewDraft,
+  presentDraftOwners,
+  publishedSharedDraft,
+  sharedDraftWhere,
+} from "../editorial/draft-owners.js";
 import { isDocumentOwner, ownedBy } from "../documents/ownership.js";
 import { validateContentViewers, viewerDiscovery } from "../viewers/service.js";
 import {
@@ -870,27 +877,46 @@ export async function draftFromBearer(draftGuid: string, bearer: string) {
   return draft;
 }
 
-export async function draftForBrowser(draftGuid: string, principal: Principal) {
+export async function draftForBrowser(
+  draftGuid: string,
+  principal: Principal,
+  { allowShared = false, publishedDestination = false } = {},
+) {
   if (principal.channel !== "web")
     throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
-  const draft = await prisma.draft.findFirst({
-    where: { id: draftGuid, assignedTo: principal.userId },
-    include: {
-      targets: {
-        orderBy: { docGuid: "asc" },
-        include: { candidate: true },
+  const load = (where: Prisma.DraftWhereInput) =>
+    prisma.draft.findFirst({
+      where: { id: draftGuid, ...where },
+      include: {
+        targets: {
+          orderBy: { docGuid: "asc" },
+          include: { candidate: true },
+        },
+        candidates: { orderBy: { createdAt: "asc" } },
+        stagedAssets: {
+          where: { status: "ready" },
+          orderBy: { canonicalName: "asc" },
+        },
+        proposals: { orderBy: { id: "asc" } },
+        mcpClientGrant: true,
+        assignee: { select: { displayName: true } },
       },
-      candidates: { orderBy: { createdAt: "asc" } },
-      stagedAssets: {
-        where: { status: "ready" },
-        orderBy: { canonicalName: "asc" },
-      },
-      proposals: { orderBy: { id: "asc" } },
-      mcpClientGrant: true,
-      assignee: { select: { displayName: true } },
-    },
-  });
-  if (!draft) throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
+    });
+  const draft =
+    (await load({ assignedTo: principal.userId })) ??
+    (allowShared ? await load(await sharedDraftWhere(principal.userId)) : null);
+  if (!draft && publishedDestination) {
+    const documentId = await publishedSharedDraft(draftGuid, principal.userId);
+    if (documentId)
+      throw fail("DRAFT_PUBLISHED", "This draft has been published.", 409, {
+        documentId,
+      });
+  }
+  if (
+    !draft ||
+    (draft.assignedTo !== principal.userId && !canShareNewDraft(draft))
+  )
+    throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
   if (await expireDraftIfNeeded(draft))
     return {
       ...draft,
@@ -903,14 +929,17 @@ export async function draftForBrowser(draftGuid: string, principal: Principal) {
       })),
     };
   if (await ensureDraftComments(draft))
-    return draftForBrowser(draftGuid, principal);
+    return draftForBrowser(draftGuid, principal, {
+      allowShared,
+      publishedDestination,
+    });
   return draft;
 }
 
 /** Authorize draft collaboration without granting account/review authority. */
 export async function draftForEditing(draftGuid: string, principal: Principal) {
   if (principal.channel !== "draft-workspace")
-    return draftForBrowser(draftGuid, principal);
+    return draftForBrowser(draftGuid, principal, { allowShared: true });
   await assertWorkspaceAccess(principal, draftGuid);
   const draft = await prisma.draft.findUniqueOrThrow({
     where: { id: draftGuid },
@@ -1611,6 +1640,11 @@ export async function stageDraftDocument(args: {
   const result = await prisma.$transaction(async (tx) => {
     if (args.principal?.channel === "draft-workspace")
       await assertWorkspaceAccess(args.principal, draft.id, tx);
+    if (
+      args.principal?.channel === "web" &&
+      draft.assignedTo !== args.principal.userId
+    )
+      await assertSharedDraftEditor(tx, draft.id, args.principal.userId);
     const current = await tx.draftDocumentCandidate.findUnique({
       where: { targetId: target.id },
     });
@@ -1631,7 +1665,7 @@ export async function stageDraftDocument(args: {
         id: draft.id,
         status: "in_progress",
         ...(args.principal
-          ? { assignedTo: args.principal.userId }
+          ? { assignedTo: draft.assignedTo }
           : { bearerHash: draft.bearerHash }),
         workspaceRevision: draft.workspaceRevision,
       },
@@ -2309,8 +2343,13 @@ export async function browserDraftPreview(
   principal: Principal,
   draftGuid: string,
 ) {
-  const draft = await draftForEditing(draftGuid, principal);
   const workspace = principal.channel === "draft-workspace";
+  const draft = workspace
+    ? await draftForEditing(draftGuid, principal)
+    : await draftForBrowser(draftGuid, principal, {
+        allowShared: true,
+        publishedDestination: true,
+      });
   const acceptActions = await draftAcceptActions(draft);
   const editorial = await prisma.editorialDraft.findUnique({
     where: { id: draft.id },
@@ -2383,6 +2422,11 @@ export async function browserDraftPreview(
     draft.status === "expired" || expired(draft.status, draft.expiresAt);
   const actions = [...acceptActions.values()];
   return {
+    canManage: !workspace && draft.assignedTo === principal.userId,
+    draftOwnership:
+      !workspace && canShareNewDraft(draft)
+        ? await presentDraftOwners(draft.id)
+        : undefined,
     draftGuid: draft.id,
     subject: editorial?.subject ?? documents[0]?.title ?? "Document draft",
     instructions: draft.instructions,
@@ -2553,6 +2597,8 @@ export async function createDraftPreviewComment(
   return prisma.$transaction(async (tx) => {
     if (principal.channel === "draft-workspace")
       await assertWorkspaceAccess(principal, draft.id, tx);
+    if (principal.channel === "web" && draft.assignedTo !== principal.userId)
+      await assertSharedDraftEditor(tx, draft.id, principal.userId);
     const claimed = await tx.draft.updateMany({
       where: {
         id: draft.id,
@@ -2679,6 +2725,8 @@ export async function updateDraftPreviewComment(
   return prisma.$transaction(async (tx) => {
     if (principal.channel === "draft-workspace")
       await assertWorkspaceAccess(principal, draft.id, tx);
+    if (principal.channel === "web" && draft.assignedTo !== principal.userId)
+      await assertSharedDraftEditor(tx, draft.id, principal.userId);
     const claimed = await tx.draft.updateMany({
       where: {
         id: draft.id,
@@ -2764,17 +2812,21 @@ export async function saveDraft(principal: Principal, draftGuid: string) {
   const draft = await draftForEditing(draftGuid, principal);
   if (!writableDraft(draft))
     throw fail("DRAFT_NOT_WRITABLE", "This draft is read-only", 409);
-  return prisma.draft.update({
-    where: { id: draft.id, status: "in_progress" },
-    data: {
-      reviewStatus: draft.reviewStatus === "drafting" ? "drafting" : "saved",
-      reviewUpdatedAt: new Date(),
-    },
-    select: {
-      reviewStatus: true,
-      workspaceRevision: true,
-      previewRevision: true,
-    },
+  return prisma.$transaction(async (tx) => {
+    if (principal.channel === "web" && draft.assignedTo !== principal.userId)
+      await assertSharedDraftEditor(tx, draft.id, principal.userId);
+    return tx.draft.update({
+      where: { id: draft.id, status: "in_progress" },
+      data: {
+        reviewStatus: draft.reviewStatus === "drafting" ? "drafting" : "saved",
+        reviewUpdatedAt: new Date(),
+      },
+      select: {
+        reviewStatus: true,
+        workspaceRevision: true,
+        previewRevision: true,
+      },
+    });
   });
 }
 
@@ -3722,6 +3774,28 @@ export async function acceptProtocolProposal(
         "The Document advanced during acceptance",
         409,
       );
+    if (proposal.operation === "create" && proposal.draft) {
+      const draftId = proposal.draft.id;
+      const addedBy = proposal.draft.assignedTo;
+      const owners = await tx.draftOwner.findMany({
+        where: { draftId },
+        select: { userId: true },
+      });
+      const groupOwners = await tx.draftGroupOwner.findMany({
+        where: { draftId },
+        select: { groupId: true },
+      });
+      if (owners.length)
+        await tx.documentOwner.createMany({
+          data: owners.map((owner) => ({ ...owner, documentId, addedBy })),
+          skipDuplicates: true,
+        });
+      if (groupOwners.length)
+        await tx.documentGroupOwner.createMany({
+          data: groupOwners.map((owner) => ({ ...owner, documentId, addedBy })),
+          skipDuplicates: true,
+        });
+    }
     if (contentChanged)
       await tx.documentRevision.create({
         data: {

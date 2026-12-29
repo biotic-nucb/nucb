@@ -45,6 +45,7 @@ async function setup(page: Page, drafts = true, paginated = false) {
   const state = {
     commentsFail: false,
     closed: false,
+    discarded: false,
   };
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
@@ -69,13 +70,24 @@ async function setup(page: Page, drafts = true, paginated = false) {
         json: {
           items: paginated
             ? url.searchParams.has("cursor")
-              ? [saved]
+              ? state.discarded
+                ? []
+                : [saved]
               : [draft]
             : items,
           nextCursor:
-            paginated && !url.searchParams.has("cursor") ? "work-next" : null,
+            paginated && !state.discarded && !url.searchParams.has("cursor")
+              ? "work-next"
+              : null,
         },
       });
+    }
+    if (
+      url.pathname.endsWith("/saved-edits") &&
+      route.request().method() === "DELETE"
+    ) {
+      state.discarded = true;
+      return route.fulfill({ json: {} });
     }
     if (url.pathname.endsWith("/home/discussions")) {
       if (state.commentsFail)
@@ -140,7 +152,7 @@ test("old Your work links open Home without exposing another page", async ({
   }
 });
 
-test("Home loads older work and discussions independently", async ({
+test("Home pages through work and discussions independently and recovers after a discard", async ({
   page,
 }) => {
   await setup(page, true, true);
@@ -149,20 +161,29 @@ test("Home loads older work and discussions independently", async ({
   const comments = page.getByRole("table", { name: "Your discussions" });
   await expect(work.getByRole("rowheader")).toHaveText([draft.title]);
   await expect(comments.getByRole("rowheader")).toHaveCount(2);
-  await page.getByRole("button", { name: "Load more work" }).click();
-  await expect(work.getByRole("rowheader")).toHaveText([
-    draft.title,
-    saved.title,
-  ]);
+  const workPager = page.getByRole("navigation", {
+    name: "Work items pagination",
+  });
+  const commentsPager = page.getByRole("navigation", {
+    name: "Your discussions pagination",
+  });
+  await workPager.getByRole("button", { name: "Next" }).click();
+  await expect(work.getByRole("rowheader")).toHaveText([saved.title]);
   await expect(comments.getByRole("rowheader")).toHaveCount(2);
-  await page.getByRole("button", { name: "Load more comments" }).click();
-  await expect(comments.getByRole("rowheader")).toHaveCount(3);
+  await commentsPager.getByRole("button", { name: "Next" }).click();
+  await expect(comments.getByRole("rowheader")).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Load more work" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Load more comments" }),
-  ).toHaveCount(0);
+    commentsPager.getByRole("button", { name: "Next" }),
+  ).toBeDisabled();
+  await expect(work.getByRole("rowheader")).toHaveText([saved.title]);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await work.getByRole("button", { name: "Discard edits" }).click();
+  await expect(work.getByRole("rowheader")).toHaveText([draft.title]);
+  await expect(workPager).toHaveCount(0);
+  await expect(commentsPager.getByRole("status")).toHaveText("Page 2");
+  await commentsPager.getByRole("button", { name: "Previous" }).click();
+  await expect(comments.getByRole("rowheader")).toHaveCount(2);
 });
 
 test("a discussion load failure leaves saved edits available and can be retried", async ({

@@ -26,7 +26,7 @@ export function CommentSelectionButton({
 
   return (
     <button
-      className="button secondary comment-action"
+      className="button secondary"
       type="button"
       disabled={disabled || !canComment}
       // Keep pressing the button from clearing the text selection before click.
@@ -36,7 +36,7 @@ export function CommentSelectionButton({
         if (anchor) onSelect(anchor);
       }}
     >
-      Comment on selection
+      Comment selection
     </button>
   );
 }

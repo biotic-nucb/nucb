@@ -29,6 +29,7 @@
   --brand-fill-hover: var(--brand-dark);
   --brand-soft: #edf1ff;
   --danger: #a33b34;
+  --danger-soft: #fff0ee;
   --shadow: 0 1px 2px rgb(15 23 42 / 5%);
 }
 
@@ -278,6 +279,10 @@ button.problem-report-link {
   width: min(760px, calc(100% - 2rem));
 }
 
+.narrow:where(:has(> .public-posting-notice)) {
+  width: min(64rem, calc(100% - 2rem));
+}
+
 .editor-shell {
   width: min(1440px, calc(100% - 2rem));
 }
@@ -491,7 +496,7 @@ button.problem-report-link {
   color: var(--muted);
   font-size: 0.82rem;
 }
-.comment-action {
+.comment-controls {
   margin: 0.25rem 0 0.55rem;
 }
 .comment-composer {
@@ -1050,7 +1055,7 @@ h2 {
 .notice.error {
   border: 1px solid #e5b9b4;
   color: #792a24;
-  background: #fff0ee;
+  background: var(--danger-soft);
 }
 
 .notice.success {
@@ -1076,14 +1081,19 @@ h2 {
   padding: 1rem;
 }
 
-.agent-workflow > summary p {
+.agent-workflow-heading > h2 + p {
   margin: 0.35rem 0 0;
   color: var(--muted);
   font-size: 0.9rem;
 }
 
-.agent-workflow > summary h2 {
-  font-size: 1.05rem;
+.agent-workflow-inline {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.agent-workflow-inline > .agent-workflow-content {
+  padding: 0;
 }
 
 .agent-workflow-content {
@@ -1207,6 +1217,11 @@ select {
   color: var(--ink);
   background: var(--surface);
   font: inherit;
+}
+
+select[aria-invalid="true"] {
+  border-color: var(--danger);
+  background-color: var(--danger-soft);
 }
 
 textarea {
@@ -2519,60 +2534,16 @@ button:disabled,
   gap: 1rem;
 }
 
-/* Shared collection shell and independently composable Home sections. */
 .collection-shell {
-  display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr);
-  gap: 0;
   width: min(1280px, 100%);
   min-height: calc(100vh - 9rem);
-  padding: 0;
-  font-size: 0.875rem;
-}
-.collection-content,
-.home-section {
-  min-width: 0;
-}
-.collection-content {
   padding: 1.75rem 1.75rem 3rem;
-}
-.collection-navigation {
-  padding: 1.75rem 0.85rem;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
-}
-.collection-navigation nav {
-  display: grid;
-  gap: 0.2rem;
-}
-.collection-navigation .eyebrow {
-  margin: 1.5rem 0.65rem 0.35rem;
-  color: var(--brand) !important;
-  font-family: inherit;
-  font-size: 0.65rem;
-  font-weight: 650;
-}
-.collection-navigation a {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  padding: 0.55rem 0.65rem;
-  border-radius: 0.35rem;
-  color: var(--muted);
-  text-decoration: none;
-}
-.collection-navigation a:hover,
-.collection-navigation a[aria-current="page"] {
-  color: var(--brand-dark);
-  background: var(--brand-soft);
-}
-.collection-navigation a[aria-current="page"] {
-  font-weight: 650;
+  font-size: 0.875rem;
 }
 .collection-icon {
   flex: 0 0 auto;
 }
-.collection-content .collection-heading {
+.collection-heading {
   align-items: flex-start;
   margin-bottom: 1.25rem;
 }
@@ -2580,48 +2551,6 @@ button:disabled,
   margin: 0;
   font-size: 1.7rem;
   line-height: 1.25;
-}
-.home-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 1.6rem;
-}
-.home-search .search-field {
-  flex: 1 1 12rem;
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  padding: 0 0.8rem;
-  border-radius: 0.4rem;
-}
-.home-search .search-field input {
-  min-width: 0;
-  padding: 0.7rem 0;
-  font-size: 0.875rem;
-}
-.home-search .search-field .collection-icon {
-  color: var(--muted);
-}
-.home-search:has(.collection-search-submit) input {
-  padding-right: 2.5rem;
-}
-.collection-search-submit {
-  position: absolute;
-  right: 0.35rem;
-  min-width: 2rem;
-  min-height: 2rem;
-  padding: 0.3rem;
-  border-color: transparent;
-  color: var(--muted);
-  background: transparent;
-  font-size: 1.1rem;
-}
-.collection-search-submit:hover {
-  color: var(--brand-dark);
-  border-color: transparent;
-  background: var(--brand-soft);
 }
 .document-search {
   margin-bottom: 1.6rem;
@@ -2702,6 +2631,7 @@ button:disabled,
   background: var(--brand-soft);
 }
 .home-section {
+  min-width: 0;
   margin-bottom: 1.65rem;
 }
 .home-section .section-heading {
@@ -2729,49 +2659,58 @@ button:disabled,
   color: var(--muted);
   font-size: 0.8rem;
 }
-.collection-scope-tabs {
-  margin: 0 0 0.9rem;
+.summary-pagination {
+  display: flex;
+  inline-size: fit-content;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+  margin-block-end: 0.4rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.summary-pagination-arrows {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--surface);
+}
+.summary-pagination-arrows button {
+  inline-size: 2rem;
+  min-block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  color: var(--ink);
+  background: transparent;
+}
+.summary-pagination-arrows button + button {
+  border-inline-start: 1px solid var(--line);
+}
+.summary-pagination-arrows button:first-child svg {
+  transform: scaleX(-1);
+}
+.summary-pagination-arrows button:enabled:is(:hover, :focus-visible) {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+}
+.summary-pagination-arrows button:focus-visible {
+  outline-offset: -2px;
+}
+.summary-pagination-arrows button:disabled {
+  opacity: 0.45;
 }
 @media (max-width: 1000px) {
   .collection-shell {
-    grid-template-columns: 10.5rem minmax(0, 1fr);
-  }
-  .collection-content {
     padding: 1.5rem 1.25rem 2rem;
   }
 }
 @media (max-width: 600px) {
   .collection-shell {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .collection-content {
     padding: 1.25rem 1rem 2rem;
   }
-  .collection-navigation {
-    padding: 0.65rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .collection-navigation nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.1rem 0.4rem;
-  }
-  .collection-navigation .eyebrow {
-    flex-basis: 100%;
-    margin: 0.5rem 0 0.1rem;
-  }
-  .collection-navigation a {
-    min-height: 2.75rem;
-    padding: 0.45rem 0.6rem;
-    font-size: 0.8rem;
-  }
-  .home-search {
-    flex-wrap: wrap;
-  }
-  .collection-content .split-heading {
-    flex-wrap: wrap;
+  .collection-heading {
     gap: 0.75rem;
   }
 }

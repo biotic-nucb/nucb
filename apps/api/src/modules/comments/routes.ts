@@ -51,6 +51,7 @@ const List = Type.Object({
   limit: Type.Optional(
     Type.Integer({ minimum: 1, maximum: 1000, default: 1000 }),
   ),
+  cursor: Type.Optional(Type.String({ format: "uuid" })),
 });
 const fail = (code: string, message: string, statusCode: number) =>
   Object.assign(new Error(message), { code, statusCode });
@@ -127,6 +128,7 @@ export async function commentRoutes(app: FastifyInstance) {
       await prisma.document.findFirstOrThrow({
         where: { id: request.params.id, deletedAt: null },
       });
+      const limit = request.query.limit ?? 1000;
       const rows = await prisma.documentComment.findMany({
         where: {
           documentId: request.params.id,
@@ -138,10 +140,16 @@ export async function commentRoutes(app: FastifyInstance) {
             : {}),
         },
         include: publishedCommentInclude,
-        orderBy: { createdAt: "asc" },
-        take: request.query.limit ?? 1000,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        ...(request.query.cursor
+          ? { cursor: { id: request.query.cursor }, skip: 1 }
+          : {}),
+        take: limit + 1,
       });
-      return { items: rows.map(present), nextCursor: null };
+      return {
+        items: rows.slice(0, limit).map(present),
+        nextCursor: rows.length > limit ? rows[limit - 1]!.id : null,
+      };
     },
   );
   app.post<{ Params: Static<typeof Id>; Body: Static<typeof CreateComment> }>(

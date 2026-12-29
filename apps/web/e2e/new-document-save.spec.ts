@@ -16,6 +16,7 @@ async function setup(page: Page) {
       contentMyst: string;
     },
     failSave: false,
+    sharedWith: "",
   };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
@@ -28,6 +29,13 @@ async function setup(page: Page) {
           emailVerified: true,
         },
       });
+    if (
+      path === `/editorial-drafts/${draftId}/owners` &&
+      route.request().method() === "POST"
+    ) {
+      state.sharedWith = route.request().postDataJSON().identifier;
+      return route.fulfill({ status: 201, json: {} });
+    }
     if (path === "/documents/drafts") {
       state.saves++;
       if (state.failSave)
@@ -86,6 +94,16 @@ async function setup(page: Page) {
           previewedAt: timestamp,
           approvedAt: null,
           readOnly: false,
+          canManage: true,
+          draftOwnership: {
+            requesterId: "writer",
+            owners: [
+              { userId: "writer", displayName: "Writer" },
+              ...(state.sharedWith
+                ? [{ userId: "invited", displayName: state.sharedWith }]
+                : []),
+            ],
+          },
           agentRevising: false,
           acceptAction: "publish",
           proposalIds: [],
@@ -158,6 +176,20 @@ for (const source of [
       .getByRole("textbox", { name: "MyST source", exact: true })
       .fill(source);
     await expect(save).toBeEnabled();
+    const sidebar = page.locator("#document-work-sidebar");
+    const owners = sidebar.getByRole("complementary", {
+      name: "Document ownership",
+    });
+    await owners.getByText("Owners", { exact: true }).click();
+    await expect(owners.getByText("Writer", { exact: true })).toBeVisible();
+    await sidebar.getByText("Draft details", { exact: true }).click();
+    await expect(sidebar.getByText("Not saved yet")).toBeVisible();
+    await expect(
+      sidebar.getByText("Save this document as a draft to add comments."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Hide work sidebar" }).click();
+    await expect(sidebar).toBeHidden();
+    await expect(page.getByLabel("MyST source")).toBeVisible();
     if (!source.startsWith("#"))
       await expect(
         page.getByRole("button", { name: "Publish document", exact: true }),
@@ -175,6 +207,13 @@ for (const source of [
       .getByRole("link", { name: "Resume editing", exact: true })
       .click();
     await expect(page).toHaveURL(href);
+    await expect(sidebar).toBeHidden();
+    await page.getByRole("button", { name: "Show work sidebar" }).click();
+    await owners.getByText("Owners", { exact: true }).click();
+    await expect(owners.getByText("Writer", { exact: true })).toBeVisible();
+    await expect(
+      sidebar.getByRole("button", { name: "Comment page" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Source", exact: true }).click();
     await expect(page.locator(".guide-source")).toHaveText(source);
     await expect(
@@ -183,6 +222,42 @@ for (const source of [
     expect(state.publications).toBe(0);
   });
 }
+
+test("saves before adding a draft owner and opens the ownership panel", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.goto("/documents/new");
+  const panel = page.getByRole("complementary", { name: "Document ownership" });
+  await panel.getByText("Owners", { exact: true }).click();
+  const startSharing = panel.getByRole("button", {
+    name: "Save draft to add owners",
+  });
+  await expect(startSharing).toBeDisabled();
+  await page.getByLabel("Document type").selectOption("definition");
+  await startSharing.click();
+  await expect(page).toHaveURL(href);
+  await panel
+    .getByRole("combobox", { name: "Add user or group" })
+    .fill("New co-owner");
+  await panel.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(panel.getByText("New co-owner", { exact: true })).toBeVisible();
+  expect(state.sharedWith).toBe("New co-owner");
+  expect(state.saves).toBe(1);
+  expect(state.publications).toBe(0);
+});
+
+test("opens the published document from an earlier draft invitation", async ({ page }) => {
+  await setup(page);
+  await page.route(`**/api/v1${href}`, (route) =>
+    route.fulfill({
+      status: 409,
+      json: { code: "DRAFT_PUBLISHED", documentId: docId },
+    }),
+  );
+  await page.goto(href);
+  await expect(page).toHaveURL(`/documents/${docId}?view=published`);
+});
 
 test("keeps new-document source after a failed save and lets the save shortcut retry without publishing", async ({
   page,

@@ -37,7 +37,7 @@ test("enables selection comments live and disables them when the selection is lo
 
   await page.goto(`/documents/${documentId}`);
   const action = page.getByRole("button", {
-    name: "Comment on selection",
+    name: "Comment selection",
     exact: true,
   });
   const paragraph = page.locator(".myst-content p").first();

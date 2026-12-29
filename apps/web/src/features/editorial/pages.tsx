@@ -2,6 +2,7 @@ import { DocumentBackNavigation } from "../../components/DocumentNavigation.js";
 import { isWorkspaceSurface } from "../../lib/workspace.js";
 import { AgentDraftNotice } from "./AgentDraftNotice.js";
 import { CommentCard } from "../../components/CommentCard.js";
+import { PaginatedResults } from "../../components/PaginatedResults.js";
 import { RecordActionIcon } from "../../components/RecordActionIcon.js";
 import { CommentBodyEditor } from "../../components/CommentBodyEditor.js";
 import {
@@ -16,6 +17,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
+  Navigate,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -45,12 +48,18 @@ import {
 import { CommentSelectionButton } from "../../components/CommentSelectionButton.js";
 import { DiscardActions } from "../documents/DiscardActions.js";
 import { DocumentHeader } from "../documents/DocumentHeader.js";
+import { DraftOwners } from "../documents/DraftOwners.js";
 import { DOCUMENT_TYPE_LABELS, manualAiContextPrompt } from "@nucb/contracts";
-import { DocumentOwners } from "../documents/DocumentOwners.js";
+import {
+  DocumentOwners,
+  DocumentOwnersPanel,
+  NewDocumentOwners,
+} from "../documents/DocumentOwners.js";
 import {
   DocumentWorkSidebar,
   useDocumentWorkSidebar,
 } from "../documents/DocumentWorkSidebar.js";
+import { useCommentPages } from "../documents/useCommentPages.js";
 import type { DocumentData } from "@nucb/contracts";
 import { formatRelativeTime } from "../../lib/time.js";
 
@@ -87,7 +96,7 @@ function ErrorState({ error }: { error: unknown }) {
           access ended, ask the assigned editor for a new link.
         </span>
       ) : (
-        <Link to="/">Return to Home</Link>
+        <Link to="/">Home</Link>
       )}
     </div>
   );
@@ -163,9 +172,7 @@ export function FakeEmailPage() {
   if (created)
     return (
       <main id="main-content" className="narrow editorial-page">
-        <DocumentBackNavigation to="/documents">
-          ← All documents
-        </DocumentBackNavigation>
+        <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
         <article className="fake-email card">
           <p className="eyebrow">Editorial request created</p>
           <dl>
@@ -209,8 +216,8 @@ export function FakeEmailPage() {
           >
             Create another request
           </button>
-          <Link className="button" to="/documents">
-            Back to documents
+          <Link className="button" to="/">
+            Home
           </Link>
         </div>
       </main>
@@ -218,9 +225,7 @@ export function FakeEmailPage() {
 
   return (
     <main id="main-content" className="narrow editorial-page">
-      <DocumentBackNavigation to="/documents">
-        ← All documents
-      </DocumentBackNavigation>
+      <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
       <div className="page-heading">
         <h1>Create editorial request</h1>
         <p>
@@ -465,8 +470,8 @@ export function EditorialDraftLandingPage() {
             Manual agent sync
           </Link>
         ) : null}
-        <Link className="button" to="/documents">
-          Back to documents
+        <Link className="button" to="/">
+          Home
         </Link>
       </div>
     </main>
@@ -505,22 +510,15 @@ function PreviewComments({
   const [anchorSource, setAnchorSource] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
-  const [includeClosed, setIncludeClosed] = useState(false);
-  const details = useRef<HTMLDetailsElement>(null);
-  const revealedComment = useRef<typeof commentFocus>(null);
   const focusedCommentId = commentFocus?.id ?? null;
-  useEffect(() => {
-    if (!commentFocus || revealedComment.current === commentFocus) return;
-    const comment = document.comments.find(({ id }) => id === commentFocus.id);
-    if (!comment) return;
-    if (details.current) details.current.open = true;
-    if (comment.disposition === "closed") setIncludeClosed(true);
-    const card = window.document.getElementById(`comment-${comment.id}`);
-    if (card?.getClientRects().length) {
-      revealedComment.current = commentFocus;
-      card.scrollIntoView({ block: "nearest" });
-    }
-  }, [commentFocus, document.comments, includeClosed]);
+  const {
+    items,
+    details,
+    includeClosed,
+    changeIncludeClosed,
+    openCount,
+    pagination,
+  } = useCommentPages(document.comments, commentFocus);
   const create = useMutation({
     mutationFn: async () => {
       const revision = await prepareComment(anchor ? anchorSource! : source);
@@ -562,9 +560,6 @@ function PreviewComments({
       ),
     onSuccess: onChanged,
   });
-  const items = document.comments.filter(
-    (comment) => includeClosed || comment.disposition === "open",
-  );
   return (
     <aside
       className="comments-panel preview-comments"
@@ -573,23 +568,16 @@ function PreviewComments({
       <details ref={details} open>
         <summary>
           Comments{" "}
-          <span className="comment-count">
-            {
-              document.comments.filter(
-                (comment) => comment.disposition === "open",
-              ).length
-            }{" "}
-            open
-          </span>
+          <span className="comment-count">{openCount} open</span>
         </summary>
-        <p className="comment-help">
-          Closing is permanent. Further discussion requires a new comment.
-          {document.acceptAction === "propose"
-            ? " Comments and closures stay with this draft/proposal; accepting its content does not change main comments."
-            : " Comment changes merge into main when you publish."}
-        </p>
+        {document.acceptAction === "propose" ? (
+          <p className="comment-help">
+            Comments and closures stay with this draft/proposal; accepting its
+            content does not change main comments.
+          </p>
+        ) : null}
         {!readOnly ? (
-          <>
+          <div className="form-actions comment-controls">
             <button
               className="button secondary"
               type="button"
@@ -600,7 +588,7 @@ function PreviewComments({
                 setComposing(true);
               }}
             >
-              Comment on page
+              Comment page
             </button>
             <CommentSelectionButton
               value={source}
@@ -612,7 +600,7 @@ function PreviewComments({
                 setComposing(true);
               }}
             />
-          </>
+          </div>
         ) : null}
         {composing && !readOnly ? (
           <form
@@ -674,13 +662,13 @@ function PreviewComments({
           <input
             type="checkbox"
             checked={includeClosed}
-            onChange={(event) => {
-              revealedComment.current = commentFocus;
-              setIncludeClosed(event.currentTarget.checked);
-            }}
+            onChange={(event) =>
+              changeIncludeClosed(event.currentTarget.checked)
+            }
           />
           <span>Include closed</span>
         </label>
+        <PaginatedResults label="Preview comments" pagination={pagination} />
         {items.length ? (
           <ol className="record-list comment-list">
             {items.map((comment) => (
@@ -766,12 +754,12 @@ function PreviewComments({
 
 function isDraftPreviewNotReady(error: unknown) {
   return (
-    error instanceof ApiError &&
-    error.body?.code === "DRAFT_PREVIEW_NOT_READY"
+    error instanceof ApiError && error.body?.code === "DRAFT_PREVIEW_NOT_READY"
   );
 }
 
 function canSyncDraft(data: DraftPreviewData) {
+  if (data.canManage === false) return false;
   return !data.readOnly && data.documents.length === 1;
 }
 
@@ -842,6 +830,7 @@ export function EditorialDraftPreviewPage({
 }) {
   const { id: routeId = "" } = useParams();
   const id = draftGuid ?? routeId;
+  const { state } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
@@ -1083,11 +1072,32 @@ export function EditorialDraftPreviewPage({
         <p>Loading draft…</p>
       </main>
     );
-  if (preview.isError && (workspace || !preview.data))
+  const publishedId =
+    preview.error instanceof ApiError &&
+    preview.error.body?.code === "DRAFT_PUBLISHED"
+      ? preview.error.body.documentId
+      : undefined;
+  const publishedPath = publishedId
+    ? `/documents/${publishedId}?view=published`
+    : null;
+  if (publishedPath && !dirty && !unsentComment)
+    return <Navigate replace to={publishedPath} />;
+  const draftUnavailable =
+    preview.data?.canManage === false &&
+    preview.error instanceof ApiError &&
+    (preview.error.status === 404 || Boolean(publishedPath));
+  if (preview.isError && (workspace || draftUnavailable || !preview.data))
     return (
       <main id="main-content" className="narrow editorial-page">
-        <ErrorState error={preview.error} />
-        {workspace && unsentComment ? (
+        {publishedPath ? (
+          <p role="status">
+            This draft has been published.{" "}
+            <Link to={publishedPath}>View published document</Link>
+          </p>
+        ) : (
+          <ErrorState error={preview.error} />
+        )}
+        {(workspace || draftUnavailable) && unsentComment ? (
           <label>
             Unsent draft comment
             <textarea
@@ -1098,7 +1108,7 @@ export function EditorialDraftPreviewPage({
             />
           </label>
         ) : null}
-        {workspace && dirty ? (
+        {(workspace || draftUnavailable) && dirty ? (
           <label>
             Unsaved draft source
             <textarea
@@ -1112,12 +1122,16 @@ export function EditorialDraftPreviewPage({
       </main>
     );
   const data = preview.data;
+  const canManage = !workspace && data.canManage !== false;
   const advancedWhileEditing =
     dirty && Boolean(selected && selected.revision !== loadedRevision);
   const unresolvedConflicts =
     /^(?:<<<<<<< theirs|=======|>>>>>>> yours)$/m.test(draft);
   const draftOperationPending =
-    save.isPending || combine.isPending || accept.isPending || discard.isPending;
+    save.isPending ||
+    combine.isPending ||
+    accept.isPending ||
+    discard.isPending;
   const canSave =
     Boolean(selected) &&
     dirty &&
@@ -1239,9 +1253,7 @@ export function EditorialDraftPreviewPage({
                   ← View published version
                 </DocumentBackNavigation>
               ) : (
-                <DocumentBackNavigation to="/documents">
-                  ← All documents
-                </DocumentBackNavigation>
+                <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
               )}
             </>
           ) : undefined
@@ -1296,32 +1308,34 @@ export function EditorialDraftPreviewPage({
                     >
                       {save.isPending ? "Saving…" : "Save draft"}
                     </button>
-                    <button
-                      className="button"
-                      disabled={
-                        !canAccept ||
-                        save.isPending ||
-                        accept.isPending ||
-                        data.documents.some((document) =>
-                          (document.commentConflicts ?? []).some(
-                            (conflict) =>
-                              !commentChoices[conflict.commentId] ||
-                              commentChoices[conflict.commentId]
-                                .mainRowVersion !== conflict.mainRowVersion ||
-                              commentChoices[conflict.commentId]
-                                .draftRowVersion !== conflict.draftRowVersion,
-                          ),
-                        )
-                      }
-                      title={acceptHelp}
-                      onClick={() => void acceptCurrent()}
-                    >
-                      {accept.isPending
-                        ? "Working…"
-                        : unresolvedConflicts
-                          ? "Resolve conflicts to publish"
-                          : acceptLabel}
-                    </button>
+                    {canManage ? (
+                      <button
+                        className="button"
+                        disabled={
+                          !canAccept ||
+                          save.isPending ||
+                          accept.isPending ||
+                          data.documents.some((document) =>
+                            (document.commentConflicts ?? []).some(
+                              (conflict) =>
+                                !commentChoices[conflict.commentId] ||
+                                commentChoices[conflict.commentId]
+                                  .mainRowVersion !== conflict.mainRowVersion ||
+                                commentChoices[conflict.commentId]
+                                  .draftRowVersion !== conflict.draftRowVersion,
+                            ),
+                          )
+                        }
+                        title={acceptHelp}
+                        onClick={() => void acceptCurrent()}
+                      >
+                        {accept.isPending
+                          ? "Working…"
+                          : unresolvedConflicts
+                            ? "Resolve conflicts to publish"
+                            : acceptLabel}
+                      </button>
+                    ) : null}
                   </>
                 ) : (
                   <button
@@ -1342,7 +1356,7 @@ export function EditorialDraftPreviewPage({
                     setLoadedRevision(selected.revision);
                     setDirty(false);
                   }}
-                  onDiscardDraft={workspace ? undefined : discardCurrent}
+                  onDiscardDraft={canManage ? discardCurrent : undefined}
                 />
               </>
             ) : null}
@@ -1360,7 +1374,7 @@ export function EditorialDraftPreviewPage({
                 History
               </Link>
             ) : null}
-            {!workspace && canSyncDraft(data) ? (
+            {canManage && canSyncDraft(data) ? (
               <Link
                 className="button secondary"
                 to={manualSyncPath}
@@ -1452,9 +1466,11 @@ export function EditorialDraftPreviewPage({
         <div className="notice info">
           <strong>This draft was discarded.</strong>
           <span>Nothing was published. You can close this page.</span>
-          <Link className="button secondary" to="/documents">
-            Back to documents
-          </Link>
+          {!workspace ? (
+            <Link className="button secondary" to="/">
+              Home
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {data.agentRevising && !data.readOnly ? (
@@ -1501,7 +1517,7 @@ export function EditorialDraftPreviewPage({
           </button>
         </div>
       ) : null}
-      {!workspace &&
+      {canManage &&
       !data.readOnly &&
       data.documents.some(
         (document) => (document.commentConflicts ?? []).length > 0,
@@ -1706,9 +1722,31 @@ export function EditorialDraftPreviewPage({
                 />
               }
             >
-              {publishedDocument.data ? (
-                <DocumentOwners document={publishedDocument.data} />
-              ) : null}
+              {!workspace &&
+                (selected.operation === "create" ? (
+                  data.draftOwnership ? (
+                    <DraftOwners
+                      draftId={id}
+                      ownership={data.draftOwnership}
+                      canManage={canManage}
+                      initiallyOpen={state?.showDraftOwners === true}
+                    />
+                  ) : (
+                    <NewDocumentOwners />
+                  )
+                ) : publishedDocument.data ? (
+                  <DocumentOwners document={publishedDocument.data} />
+                ) : (
+                  <DocumentOwnersPanel>
+                    {publishedDocument.isError ? (
+                      <p className="notice error" role="alert">
+                        Couldn’t load owners. {publishedDocument.error.message}
+                      </p>
+                    ) : (
+                      <p>Loading owners…</p>
+                    )}
+                  </DocumentOwnersPanel>
+                ))}
               <details className="card document-draft-details">
                 <summary>Draft details</summary>
                 <dl>
@@ -1718,8 +1756,10 @@ export function EditorialDraftPreviewPage({
                   </dd>
                   <dt>Access</dt>
                   <dd>
-                    Available to you and anyone granted draft access. You and
-                    your agent work on this same draft.
+                    Available to you and anyone granted draft access.
+                    {canManage
+                      ? " You and your agent work on this same draft."
+                      : ""}
                   </dd>
                   <dt>Base version</dt>
                   <dd>
@@ -1743,7 +1783,7 @@ export function EditorialDraftPreviewPage({
                     Publishing applies to the whole group.
                   </p>
                 ) : null}
-                {!workspace ? alternatives : null}
+                {canManage ? alternatives : null}
               </details>
             </DocumentWorkSidebar>
           </div>
@@ -1817,9 +1857,7 @@ export function EditorialGuidePage() {
     );
   return (
     <main id="main-content" className="narrow editorial-page">
-      <DocumentBackNavigation to="/documents">
-        ← All documents
-      </DocumentBackNavigation>
+      <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
       <p className="eyebrow">Style guide · version {guide.data.version}</p>
       <h1>{guide.data.title}</h1>
       <pre className="card guide-source">{guide.data.contentMyst}</pre>

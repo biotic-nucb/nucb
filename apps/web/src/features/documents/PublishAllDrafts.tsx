@@ -29,7 +29,7 @@ export async function publishAllDrafts(
   let cursor: string | null = null;
   do {
     const page: SummaryPage<WorkSummary> = await api(
-      `/home/work?limit=100&filter=drafts${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      `/home/work?limit=100&filter=drafts&ownedOnly=true${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     );
     for (const draft of page.items)
       drafts.set(draft.id, { draftGuid: draft.id, subject: draft.title });

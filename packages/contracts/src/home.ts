@@ -7,6 +7,7 @@ export type DocumentPublicationDetails = {
   pendingRevisionCount: number;
 };
 export type WorkSummary = {
+  sharedWithYou?: boolean;
   id: string;
   kind: "draft" | "saved-edits";
   title: string;

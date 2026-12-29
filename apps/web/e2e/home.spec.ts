@@ -147,8 +147,11 @@ test("Home keeps work, published changes and discussions distinct and links dire
       exact: true,
     }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Collections" }),
+  ).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "Recently changed",
+    "Search results",
     "Continue your work",
     "Your discussions",
   ]);
@@ -166,7 +169,7 @@ test("Home keeps work, published changes and discussions distinct and links dire
   ).toBeVisible();
   await expect(page.getByText("Draft started", { exact: true })).toBeVisible();
   const recent = page.getByRole("region", {
-    name: "Recently changed",
+    name: "Search results",
     exact: true,
   });
   const publicationRow = recent
@@ -252,12 +255,17 @@ test("Home keeps work, published changes and discussions distinct and links dire
     page.getByRole("link", { name: "AI-assisted edit", exact: true }),
   ).toBeVisible();
 });
-test("document headers sort names and proposal counts across loaded pages", async ({
+test("document headers retain their sort as you page through the list", async ({
   page,
 }) => {
   await setup(page);
   await page.route("**/api/v1/home/publications?*", (route) => {
-    const nextPage = new URL(route.request().url()).searchParams.has("cursor");
+    const params = new URL(route.request().url()).searchParams;
+    const nextPage = params.has("cursor");
+    if (params.get("q"))
+      return route.fulfill({
+        json: { items: [publication], nextCursor: null },
+      });
     return route.fulfill({
       json: {
         items: nextPage
@@ -303,8 +311,69 @@ test("document headers sort names and proposal counts across loaded pages", asyn
   await proposals.getByRole("button").click();
   await expect(proposals).toHaveAttribute("aria-sort", "descending");
   await expect(titles).toHaveText(["Zebra", "Alpha"]);
-  await page.getByRole("button", { name: "Load more documents" }).click();
-  await expect(titles).toHaveText(["Zebra", "Middle", "Alpha"]);
+  const pagination = page.getByRole("navigation", {
+    name: "Documents pagination",
+  });
+  const results = page.getByRole("region", { name: "Documents results" });
+  const pagerBounds = (await pagination.boundingBox())!;
+  const resultsBounds = (await results.boundingBox())!;
+  expect(pagerBounds.y + pagerBounds.height).toBeLessThan(resultsBounds.y);
+  expect(pagerBounds.x + pagerBounds.width).toBeCloseTo(
+    resultsBounds.x + resultsBounds.width,
+  );
+  await expect(
+    pagination.getByRole("button", { name: "Previous" }),
+  ).toBeDisabled();
+  await pagination.getByRole("button", { name: "Next" }).click();
+  await expect(titles).toHaveText(["Middle"]);
+  await expect(pagination.getByRole("status")).toHaveText("Page 2");
+  expect((await pagination.boundingBox())?.y).toBe(pagerBounds.y);
+  await expect(pagination.getByRole("button", { name: "Next" })).toBeDisabled();
+  await expect(proposals).toHaveAttribute("aria-sort", "descending");
+  await pagination.getByRole("button", { name: "Previous" }).click();
+  await expect(titles).toHaveText(["Zebra", "Alpha"]);
+  await pagination.getByRole("button", { name: "Next" }).click();
+  await expect(pagination.getByRole("status")).toHaveText("Page 2");
+  const search = page.getByRole("searchbox", { name: "Search documents" });
+  await search.fill("Community");
+  await expect(titles).toHaveText([publication.title]);
+  await expect(pagination).toHaveCount(0);
+  await search.clear();
+  await expect(titles).toHaveCount(2);
+  await expect(pagination.getByRole("status")).toHaveText("Page 1");
+});
+
+test("recent publications fill the first page and expose the remaining rows", async ({
+  page,
+}) => {
+  await setup(page);
+  const publications = Array.from({ length: 11 }, (_, index) => ({
+    ...publication,
+    id: `publication-${index}`,
+    title: `Publication ${index + 1}`,
+  }));
+  await page.route("**/api/v1/home/publications?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get("cursor") ?? 0);
+    const end = start + Number(params.get("limit"));
+    return route.fulfill({
+      json: {
+        items: publications.slice(start, end),
+        nextCursor: end < publications.length ? String(end) : null,
+      },
+    });
+  });
+  await page.goto("/");
+  const recent = page.getByRole("region", { name: "Search results" });
+  const titles = recent.getByRole("table").getByRole("rowheader");
+  await expect(titles).toHaveCount(10);
+  await expect(titles.last()).toHaveText("Publication 10");
+  await recent.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(titles).toHaveText(["Publication 11"]);
+  await page.getByRole("button", { name: "Search filters" }).click();
+  await page.getByRole("button", { name: "Mine", exact: true }).click();
+  await expect(titles).toHaveCount(10);
+  await expect(recent.getByRole("status")).toHaveText("Page 1");
 });
 
 test("discussion headers sort by author and full posted timestamp", async ({
@@ -421,7 +490,7 @@ for (const theme of ["light", "dark"])
       await assertBadge(work.getByText("Saved edits", { exact: true }));
       await assertBadge(
         page
-          .getByRole("region", { name: "Recently changed", exact: true })
+          .getByRole("region", { name: "Search results", exact: true })
           .getByText("Saved edits", { exact: true }),
       );
       await page.screenshot({
@@ -435,7 +504,11 @@ for (const theme of ["light", "dark"])
         "recent",
       ]) {
         await page.goto(`/documents?view=${view}`);
-        await assertBadge(page.getByText("Saved edits", { exact: true }));
+        await assertBadge(
+          page
+            .getByRole("region", { name: "Search results", exact: true })
+            .getByText("Saved edits", { exact: true }),
+        );
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
@@ -448,7 +521,9 @@ for (const theme of ["light", "dark"])
         0,
       );
       await expect(
-        page.getByRole("link", { name: publication.title, exact: true }),
+        page
+          .getByRole("region", { name: "Search results", exact: true })
+          .getByRole("link", { name: publication.title, exact: true }),
       ).toBeVisible();
     });
 
@@ -535,47 +610,52 @@ test("document rows within a multi-document draft open their own document", asyn
   await expect(page).toHaveURL(`/documents/${publication.id}`);
 });
 
-test("search hands off all published titles with URL state, scope, refresh and Back", async ({
+test("Home searches all published titles in place and restores filters from the URL", async ({
   page,
 }) => {
   const state = await setup(page);
   await page.goto("/");
-  await page
-    .getByRole("searchbox", { name: "Search documents" })
-    .fill("Outside the first page");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page).toHaveURL(
-    "/documents?view=all-documents&q=Outside%20the%20first%20page",
-  );
-  await expect(page.getByRole("searchbox")).toHaveValue(
-    "Outside the first page",
-  );
+  const results = page.getByRole("region", { name: "Search results" });
   await expect(
-    page.getByRole("link", { name: "Outside the first page", exact: true }),
+    results.getByRole("link", { name: publication.title }),
+  ).toBeVisible();
+  const filters = page.getByRole("button", { name: "Search filters" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
+  const recent = page.getByRole("button", { name: "Recently changed" });
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+
+  const search = page.getByRole("searchbox", { name: "Search documents" });
+  await search.fill("Outside the first page");
+  await expect(page).toHaveURL("/?q=Outside+the+first+page");
+  await expect(
+    results.getByRole("link", { name: "Outside the first page", exact: true }),
   ).toBeVisible();
   expect(
-    state.requests.some((r) =>
-      r.includes("scope=all&q=Outside%20the%20first%20page"),
+    state.requests.some((request) =>
+      request.includes("order=recent&scope=all&q=Outside%20the%20first%20page"),
     ),
   ).toBe(true);
+  await page.getByRole("button", { name: "Mine", exact: true }).click();
+  await expect(page).toHaveURL("/?q=Outside+the+first+page&scope=mine");
   await page.reload();
-  await expect(page.getByRole("searchbox")).toHaveValue(
-    "Outside the first page",
-  );
-  await page.getByRole("link", { name: "My documents", exact: true }).click();
-  await expect(page).toHaveURL("/documents?view=my-documents");
+  await expect(search).toHaveValue("Outside the first page");
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  const mine = page.getByRole("button", { name: "Mine", exact: true });
+  await expect(mine).toHaveAttribute("aria-pressed", "true");
   await page.goBack();
-  await expect(page.getByRole("searchbox")).toHaveValue(
-    "Outside the first page",
-  );
+  await expect(page).toHaveURL("/?q=Outside+the+first+page");
+  await expect(search).toHaveValue("Outside the first page");
+  await filters.click();
+  await expect(mine).toHaveAttribute("aria-pressed", "false");
 });
 for (const [stored, target] of [
   ["my-drafts", "/"],
   ["saved-edits", "/"],
   ["pending-comments", "/"],
-  ["watching", "/documents?view=watching"],
+  ["watching", "/?view=watching"],
 ]) {
-  test(`keeps /documents unfiltered with old ${stored} preferences and supports the old URL`, async ({
+  test(`opens Home with old ${stored} preferences and supports the old URL`, async ({
     page,
   }) => {
     await setup(page);
@@ -596,10 +676,8 @@ for (const [stored, target] of [
       page.getByRole("heading", { name: "Home", exact: true }),
     ).toBeVisible();
     await page.goto("/documents");
-    await expect(page).toHaveURL("/documents");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Documents",
-    );
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
     await expect(
       page.getByRole("button", { name: "Search filters" }),
     ).toHaveAttribute("aria-expanded", "false");
@@ -625,7 +703,7 @@ test("sections fail independently and retry without hiding publications", async 
   await expect(page.getByText("No unfinished work.")).toHaveCount(0);
   await expect(
     page
-      .getByRole("region", { name: "Recently changed", exact: true })
+      .getByRole("region", { name: "Search results", exact: true })
       .getByRole("link", { name: publication.title, exact: true }),
   ).toBeVisible();
   state.failWork = false;
@@ -650,8 +728,10 @@ test("sign-in defaults to Home and brand returns there", async ({ page }) => {
   await page.getByLabel("Password", { exact: true }).fill("password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/");
-  await page.getByRole("link", { name: "All documents", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documents");
+  await page
+    .getByRole("searchbox", { name: "Search documents" })
+    .fill("Community");
+  await expect(page).toHaveURL("/?q=Community");
   await page.getByRole("link", { name: "NucleusB home" }).click();
   await expect(page).toHaveURL("/");
 });
@@ -672,7 +752,7 @@ for (const width of [320, 1280])
       .getByRole("heading", { name: "Continue your work" })
       .boundingBox();
     const recent = await page
-      .getByRole("heading", { name: "Recently changed" })
+      .getByRole("heading", { name: "Search results" })
       .boundingBox();
     const discussions = await page
       .getByRole("heading", { name: "Your discussions" })
@@ -806,7 +886,7 @@ test("keeps document comment anchors in sign-in return URLs", async ({
   );
 });
 
-test("the Recent filter changes only published changes", async ({ page }) => {
+test("the Mine filter changes only search results", async ({ page }) => {
   const state = await setup(page);
   await page.goto("/");
   await expect(page.getByText(draft.title, { exact: true })).toBeVisible();
@@ -815,15 +895,13 @@ test("the Recent filter changes only published changes", async ({ page }) => {
       .getByRole("table", { name: "Your discussions" })
       .getByRole("link", { name: publication.title }),
   ).toBeVisible();
-  await page
-    .getByRole("group", { name: "Published changes" })
-    .getByRole("button", { name: "My documents", exact: true })
-    .click();
-  await expect(page).toHaveURL("/?recentScope=mine");
+  await page.getByRole("button", { name: "Search filters" }).click();
+  await page.getByRole("button", { name: "Mine", exact: true }).click();
+  await expect(page).toHaveURL("/?scope=mine");
   await expect
     .poll(() =>
       state.requests.some((r) =>
-        r.includes("/home/publications?limit=5&scope=mine"),
+        r.includes("/home/publications?limit=10&order=recent&scope=mine"),
       ),
     )
     .toBe(true);
@@ -832,7 +910,7 @@ test("the Recent filter changes only published changes", async ({ page }) => {
       .filter((r) => r.includes("/home/work?"))
       .every(
         (r) =>
-          r.includes("limit=3&filter=all") ||
+          r.includes("limit=10&filter=all") ||
           r.includes("limit=1&filter=drafts"),
       ),
   ).toBe(true);

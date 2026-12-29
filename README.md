@@ -50,14 +50,16 @@ a new database manually, run `pnpm db:init --if-empty` to initialize it.
 
 ## Home and collections
 
-After sign-in, Home opens with recently published changes, Continue your work,
-and open discussions. Continue your work includes active drafts and private saved
-edits. Your discussions includes comments you wrote, comments on documents you
-own, and feedback on your drafts. Document browsing lives at `/documents` and
-opens to All documents by default. The URL preserves collection and search filters
-across refresh and browser navigation. Search matches published document titles.
-Recently changed follows publication records, including publication actor and
-available contributor credit.
+After sign-in, Home shows document search results, Continue your work, and Your
+discussions. Search matches published document titles and defaults to Recently
+changed, which orders results by latest publication. The search bar's filter
+button lets you narrow results to your documents or a document type, and turn
+off Recently changed. Search terms and filters persist in the URL. Existing
+`/documents` search links open Home.
+
+Continue your work includes active drafts and private saved edits. Your
+discussions includes comments you wrote, comments on documents you own, and
+feedback on your drafts.
 
 The authenticated `/api/v1/home/work`, `/home/publications`, and `/home/discussions`
 summary endpoints use bounded cursor pagination. They omit unpublished source,

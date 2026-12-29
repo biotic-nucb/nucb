@@ -66,11 +66,11 @@ immediately under the connected user's identity, with the MCP client's name
 recorded and displayed. If creation's outcome is uncertain, read comments before
 retrying. Agents cannot close unrelated published feedback through these tools.
 
-The document library's **Pending comments** collection shows open comments on
-your documents and comments you authored elsewhere. Select **All documents**
-to review shared style guides and other pages. Each item links to its page,
-shows agent attribution when available, and lets the author or document owner
-close it. Closed comments leave this collection and remain in page history.
+**Your discussions** on **Home** shows open comments on your documents and
+comments you authored elsewhere. Each item links to its page, shows agent
+attribution when available, and lets the author or document owner close it.
+Closed comments leave this collection and remain in page history. Use the
+document search on **Home** to find shared style guides and other pages.
 Draft comments remain available in **My drafts**.
 
 Both published pages and draft previews offer **Comment on page** without a text

@@ -189,7 +189,7 @@ export function WorkingDocumentEditor() {
         <Link to={`/documents/${id}?view=published`}>
           View published version
         </Link>
-        <Link to="/documents">← All documents</Link>
+        <Link to="/">← Home</Link>
       </div>
     </main>
   );

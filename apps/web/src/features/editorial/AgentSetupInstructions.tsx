@@ -1,5 +1,5 @@
 import { DocumentBackNavigation } from "../../components/DocumentNavigation.js";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { readLocalState, setLocalState } from "../../lib/local-state.js";
 import { useMutation } from "@tanstack/react-query";
 import { AVAILABLE_DOCUMENT_TYPES } from "@nucb/contracts";
@@ -16,6 +16,7 @@ type AgentSetupInstructionsProps = {
 type AgentMcpWorkflowProps = {
   mcpUrl: string;
   draftId?: string;
+  inline?: boolean;
 };
 
 type ManualAgentSetup = {
@@ -85,10 +86,47 @@ export function SuggestedAgentPrompt({
   );
 }
 
-export function AgentMcpWorkflow({ mcpUrl, draftId }: AgentMcpWorkflowProps) {
+export function AgentMcpWorkflow({
+  mcpUrl,
+  draftId,
+  inline = false,
+}: AgentMcpWorkflowProps) {
+  const headingId = useId();
   const [expanded, setExpanded] = useState(
-    () => !draftId || readLocalState().aiAgentWorkflow?.mcpExpanded !== false,
+    () =>
+      inline ||
+      !draftId ||
+      readLocalState().aiAgentWorkflow?.mcpExpanded !== false,
   );
+  const heading = (
+    <div className="agent-workflow-heading">
+      <h2 id={headingId}>Use automated AI agent communication (MCP)</h2>
+      <p>Your agent connects to NucleusB to read and submit draft changes.</p>
+    </div>
+  );
+  const content = (
+    <div className="agent-workflow-content">
+      <Link to="/agent-setup">Help setting up your AI agent connection</Link>
+      <SuggestedAgentPrompt
+        prompt={suggestedPromptFor(draftId, mcpUrl)}
+        mode="MCP"
+      />
+      <p className="comment-help">
+        Authentication happens between your MCP host and NucleusB. Never paste a
+        password or bearer token into a model prompt.
+      </p>
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <section className="agent-workflow-inline" aria-labelledby={headingId}>
+        {heading}
+        {content}
+      </section>
+    );
+  }
+
   return (
     <details
       className="card agent-workflow agent-setup-help"
@@ -100,27 +138,8 @@ export function AgentMcpWorkflow({ mcpUrl, draftId }: AgentMcpWorkflowProps) {
         setLocalState("aiAgentWorkflow", { mcpExpanded: open });
       }}
     >
-      <summary>
-        <div>
-          <h2>Use automated AI agent communication (MCP)</h2>
-          <p>
-            Your agent connects to NucleusB to read and submit draft changes.
-          </p>
-        </div>
-      </summary>
-      <div className="agent-workflow-content">
-        <Link to="/agent-setup">
-          Help setting up your AI agent connection
-        </Link>
-        <SuggestedAgentPrompt
-          prompt={suggestedPromptFor(draftId, mcpUrl)}
-          mode="MCP"
-        />
-        <p className="comment-help">
-          Authentication happens between your MCP host and NucleusB. Never
-          paste a password or bearer token into a model prompt.
-        </p>
-      </div>
+      <summary>{heading}</summary>
+      {content}
     </details>
   );
 }
@@ -175,9 +194,7 @@ export function ManualAgentSetupPage() {
     'Use nucb to create a new draft component document as a test with the heading "this component was made by gemini".';
   return (
     <main id="main-content" className="narrow editorial-page manual-agent-page">
-      <DocumentBackNavigation to="/documents">
-        ← Back to documents
-      </DocumentBackNavigation>
+      <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
       <div className="page-heading">
         <p className="eyebrow">Developer mode</p>
         <h1>Set up your agent manually</h1>

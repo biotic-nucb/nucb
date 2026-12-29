@@ -19,6 +19,7 @@ import { documentRoutes } from "./modules/documents/routes.js";
 import { savedEditRoutes } from "./modules/documents/saved-edits.js";
 import { commentRoutes } from "./modules/comments/routes.js";
 import { proposalRoutes } from "./modules/documents/proposals.js";
+import { draftOwnerRoutes } from "./modules/editorial/draft-owners.js";
 import { editorialRoutes } from "./modules/editorial/routes.js";
 import { oauthRoutes } from "./modules/oauth/routes.js";
 import { mcpRoutes } from "./modules/mcp/routes.js";
@@ -323,6 +324,7 @@ export function buildApp() {
       api.register(commentRoutes);
       api.register(proposalRoutes);
       api.register(editorialRoutes);
+      api.register(draftOwnerRoutes);
       api.register(workspaceManagementRoutes);
       api.register(workspaceRoutes, { prefix: "/workspace" });
       api.register(assetRoutes);

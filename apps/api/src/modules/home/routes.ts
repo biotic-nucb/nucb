@@ -25,6 +25,7 @@ const Query = Type.Object({
       Type.Literal("saved-edits"),
     ]),
   ),
+  ownedOnly: Type.Optional(Type.Literal("true")),
   order: Type.Optional(
     Type.Union([Type.Literal("recent"), Type.Literal("library")]),
   ),
@@ -130,6 +131,17 @@ export async function homeRoutes(app: FastifyInstance) {
       const user = webPrincipal(request);
       const limit = request.query.limit ?? 30;
       const after = cursor(request.query.cursor);
+      const shared = request.query.ownedOnly ? Prisma.empty : Prisma.sql`
+        OR EXISTS (
+          SELECT 1 FROM draft_owners owner
+          WHERE owner.draft_id = w.id AND owner.user_id = ${user.userId}::uuid
+        )
+        OR EXISTS (
+          ${userGroupMemberships(user.userId)}
+          SELECT 1 FROM draft_group_owners owner JOIN memberships ON memberships.id = owner.group_id
+          WHERE owner.draft_id = w.id
+        )
+      `;
       // A UNION keeps drafts distinct from saved edits and paginates their combined order.
       // LATERAL aggregates guarantee one row per draft, including candidate-free work.
       const rows = await prisma.$queryRaw<
@@ -146,10 +158,12 @@ export async function homeRoutes(app: FastifyInstance) {
             WHEN w.review_status IN ('awaiting_review', 'approved') AND w.preview_revision IS NOT NULL AND t.candidates > 0 THEN 0 ELSE 1 END AS priority,
           date_trunc('milliseconds', GREATEST(w.updated_at, w.review_updated_at, t.updated)) AS updated,
           jsonb_build_object('id', w.id, 'kind', 'draft',
+            'sharedWithYou', w.assigned_to <> ${user.userId}::uuid,
             'documentType', CASE WHEN t.total = 1 THEN t.document_type ELSE NULL END,
             'title', COALESCE(NULLIF(BTRIM(e.subject), ''), t.title, 'Untitled draft'),
             'label', CASE WHEN t.total > 1 AND t.creates > 0 AND t.updates > 0 THEN 'Draft with ' || t.total || ' documents'
-              WHEN t.updates > 0 THEN 'Draft revision' ELSE 'New document draft' END,
+              WHEN t.updates > 0 THEN 'Draft revision'
+              WHEN w.assigned_to <> ${user.userId}::uuid THEN 'Shared draft' ELSE 'New document draft' END,
             'reviewStatus', w.review_status,
             'reviewable', w.preview_revision IS NOT NULL AND t.candidates > 0 AND w.review_status IN ('awaiting_review', 'approved', 'saved', 'changes_requested', 'drafting'),
             'href', '/editorial-drafts/' || w.id || '/preview', 'targets', t.targets) AS item
@@ -170,7 +184,7 @@ export async function homeRoutes(app: FastifyInstance) {
           LEFT JOIN documents d ON d.id = target.doc_guid
           WHERE target.draft_id = w.id
         ) t ON true
-        WHERE w.assigned_to = ${user.userId}::uuid AND w.status IN ('ready', 'in_progress')
+        WHERE (w.assigned_to = ${user.userId}::uuid ${shared}) AND w.status IN ('ready', 'in_progress')
           AND (w.expires_at IS NULL OR w.expires_at > now())
           AND NOT EXISTS (SELECT 1 FROM draft_document_targets x JOIN documents d ON d.id = x.doc_guid
             WHERE x.draft_id = w.id AND (d.deleted_at IS NOT NULL OR d.id IN (${Prisma.join(HIDDEN_STYLE_GUIDE_IDS)})))

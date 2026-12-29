@@ -772,6 +772,13 @@ export const DraftPreviewDocument = Type.Object({
   commentConflicts: Type.Array(CommentWordingConflict),
 });
 export const DraftPreview = Type.Object({
+  canManage: Type.Optional(Type.Boolean()),
+  draftOwnership: Type.Optional(
+    Type.Object({
+      requesterId: Id,
+      owners: Type.Array(DocumentOwnerCandidate),
+    }),
+  ),
   editorId: Type.Optional(Id),
   reviewUrl: Type.Optional(Type.String()),
   draftGuid: DraftId,

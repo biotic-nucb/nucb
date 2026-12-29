@@ -17,7 +17,13 @@ const candidateKey = (candidate: Candidate) =>
     ? `group-${candidate.groupId}`
     : `user-${candidate.userId}`;
 
-export function AddOwnerForm({ documentId }: { documentId: string }) {
+export function AddOwnerForm({
+  ownerPath,
+  draft = false,
+}: {
+  ownerPath: string;
+  draft?: boolean;
+}) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const inputId = useId();
@@ -35,10 +41,10 @@ export function AddOwnerForm({ documentId }: { documentId: string }) {
     return () => clearTimeout(timer);
   }, [term]);
   const matches = useQuery({
-    queryKey: ["owner-candidates", documentId, user?.id, query],
+    queryKey: ["owner-candidates", ownerPath, user?.id, query],
     queryFn: ({ signal }) =>
       api<{ items: Candidate[] }>(
-        `/documents/${documentId}/owners/candidates?q=${encodeURIComponent(query)}`,
+        `${ownerPath}/candidates?q=${encodeURIComponent(query)}`,
         { signal },
       ),
     enabled: open && !selected && !!query && term === query,
@@ -64,7 +70,7 @@ export function AddOwnerForm({ documentId }: { documentId: string }) {
   };
   const add = useMutation({
     mutationFn: (target: AddDocumentOwnerData) =>
-      api<void>(`/documents/${documentId}/owners`, {
+      api<void>(ownerPath, {
         method: "POST",
         body: JSON.stringify(target),
       }),
@@ -84,7 +90,7 @@ export function AddOwnerForm({ documentId }: { documentId: string }) {
   });
   const invite = useMutation({
     mutationFn: (email: string) =>
-      api<void>(`/documents/${documentId}/owners/invitations`, {
+      api<void>(`${ownerPath}/invitations`, {
         method: "POST",
         body: JSON.stringify({ email }),
       }),
@@ -92,10 +98,7 @@ export function AddOwnerForm({ documentId }: { documentId: string }) {
       setInviteEmail(null);
       await onOwnerAdded();
     },
-    onError: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["document-owners", documentId],
-      }),
+    onError: () => queryClient.invalidateQueries(),
   });
   return (
     <>
@@ -223,7 +226,9 @@ export function AddOwnerForm({ documentId }: { documentId: string }) {
           invite.reset();
         }}
       >
-        and get owner access to this document.
+        {draft
+          ? "and get editing access to this draft."
+          : "and get owner access to this document."}
       </AccountInvitationDialog>
     </>
   );

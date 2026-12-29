@@ -8,12 +8,15 @@ const timestamp = "2026-10-19T14:00:00.000Z";
 const quote =
   "Sol was here 1\n\nsol was here 2\n\nLine added by the manual download/upload method 1";
 const content = `# Test document\n\n${quote}\n`;
+const extraCommentId = (number: number) =>
+  `00000000-0000-4000-8000-${String(number + 10).padStart(12, "0")}`;
 
 async function mock(
   page: Page,
   conflict = false,
   view: "draft" | "main" = "draft",
   anchorQuote = quote,
+  paginated = false,
 ) {
   let closed = false;
   const comments = [
@@ -53,8 +56,18 @@ async function mock(
     createdAt: timestamp,
     updatedAt: timestamp,
   }));
+  if (paginated) {
+    comments.push(
+      ...Array.from({ length: 10 }, (_, index) => ({
+        ...comments[0]!,
+        id: extraCommentId(index + 1),
+        body: `Feedback ${index + 1}`,
+      })),
+    );
+  }
   await page.route("**/api/v1/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     let body: unknown = { items: [] };
     if (path === "/api/v1/auth/me")
       body = {
@@ -76,29 +89,34 @@ async function mock(
         updatedAt: timestamp,
         canEditDirectly: true,
       };
-    else if (path === `/api/v1/documents/${docGuid}/comments`)
+    else if (path === `/api/v1/documents/${docGuid}/comments`) {
+      const remaining = url.searchParams.has("cursor");
+      let batch = comments;
+      if (paginated) batch = remaining ? comments.slice(6) : comments.slice(0, 6);
       body = {
-        items: comments
-          .filter(
-            (comment) =>
-              new URL(route.request().url()).searchParams.get("disposition") !==
-                "open" || comment.disposition === "open",
-          )
-          .map((comment) => ({
-            ...comment,
-            documentId: docGuid,
-            author: comment.author.displayName,
-            authorId: comment.author.id,
-          })),
+        items: batch.map((comment) => ({
+          ...comment,
+          documentId: docGuid,
+          author: comment.author.displayName,
+          authorId: comment.author.id,
+        })),
+        nextCursor: paginated && !remaining ? batch.at(-1)?.id : null,
       };
-    else if (path.endsWith(`/comments/${inheritedId}/close`)) {
-      expect(route.request().postDataJSON()).toEqual({ rowVersion: 2 });
-      Object.assign(comments[0]!, {
-        disposition: "closed",
-        closureReason: null,
-        rowVersion: 3,
-      });
-      body = comments[0];
+    } else if (path.endsWith("/close")) {
+      const comment = comments.find(({ id }) =>
+        path.endsWith(`/comments/${id}/close`),
+      );
+      if (comment) {
+        expect(route.request().postDataJSON()).toEqual({
+          rowVersion: comment.rowVersion,
+        });
+        Object.assign(comment, {
+          disposition: "closed",
+          closureReason: null,
+          rowVersion: comment.rowVersion + 1,
+        });
+        body = comment;
+      }
     } else if (path.endsWith("/preview/accept")) {
       closed = true;
       body = {
@@ -175,6 +193,48 @@ async function mock(
   );
   return page.getByRole("complementary", {
     name: view === "main" ? "Document comments" : "Preview feedback",
+  });
+}
+
+for (const view of ["main", "draft"] as const) {
+  test(`pages through ${view} comments and opens linked feedback on its page`, async ({
+    page,
+  }) => {
+    const panel = await mock(page, false, view, quote, true);
+    const pager = panel.getByRole("navigation", {
+      name: /comments pagination/i,
+    });
+    const cards = panel.getByRole("listitem");
+    const next = pager.getByRole("button", { name: "Next", exact: true });
+    const previous = pager.getByRole("button", {
+      name: "Previous",
+      exact: true,
+    });
+    await expect(panel.getByText("11 open", { exact: true })).toBeVisible();
+    await expect(cards).toHaveCount(10);
+    await expect(previous).toBeDisabled();
+    await next.click();
+    await expect(pager.getByRole("status")).toHaveText("Page 2");
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("Feedback 10");
+    await expect(next).toBeDisabled();
+    await previous.click();
+    await expect(cards).toHaveCount(10);
+
+    const target = extraCommentId(10);
+    await page.goto(`${page.url()}#comment-${target}`);
+    const linked = panel.locator(`#comment-${target}`);
+    await expect(linked).toHaveClass(/focused/);
+    await expect(pager.getByRole("status")).toHaveText("Page 2");
+    await panel.getByLabel("Include closed").check();
+    await expect(pager.getByRole("status")).toHaveText("Page 1");
+    await expect(panel.getByText("Closed draft feedback")).toBeVisible();
+    await panel.getByLabel("Include closed").uncheck();
+    await next.click();
+    await linked.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(cards).toHaveCount(10);
+    await expect(panel.getByText("10 open", { exact: true })).toBeVisible();
+    await expect(pager).toHaveCount(0);
   });
 }
 
@@ -312,7 +372,7 @@ test("folds work in the editor without losing edits or an unsent comment", async
     .getByLabel("MyST source", { exact: true })
     .fill(`${content}\nUnsaved text.`);
   await panel
-    .getByRole("button", { name: "Comment on page", exact: true })
+    .getByRole("button", { name: "Comment page", exact: true })
     .click();
   await panel.getByLabel("Your comment").fill("Unsent feedback");
   const details = panel.locator(":scope > details");

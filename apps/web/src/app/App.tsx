@@ -5,7 +5,7 @@ import {
 import { isWorkspaceSurface } from "../lib/workspace.js";
 import { WorkspaceEntry } from "../features/editorial/WorkspaceEntry.js";
 import { ViewersPage } from "../features/viewers/pages.js";
-import { HomePage, DocumentList } from "../features/home/pages.js";
+import { HomePage, DocumentSearchRedirect } from "../features/home/pages.js";
 import { UnsubscribePage } from "../features/auth/email-preferences.js";
 import { GroupPage } from "../features/groups/pages.js";
 import { SettingsPage } from "../features/settings/SettingsPage.js";
@@ -56,8 +56,8 @@ function NotFound() {
       <p className="eyebrow">404</p>
       <h1>Page not found</h1>
       <p>The page may have moved or the document may have been removed.</p>
-      <Link className="button" to="/documents">
-        Back to documents
+      <Link className="button" to="/">
+        Home
       </Link>
     </main>
   );
@@ -154,7 +154,7 @@ function Application() {
           path="/documents"
           element={
             <RequireAccount>
-              <DocumentList />
+              <DocumentSearchRedirect />
             </RequireAccount>
           }
         />

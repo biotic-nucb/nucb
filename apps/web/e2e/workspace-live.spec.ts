@@ -113,7 +113,7 @@ test("clean-browser collaboration, private viewer assets, stale edits, and authe
       page.getByText("The human edited this document.", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Comment on page", exact: true })
+      .getByRole("button", { name: "Comment page", exact: true })
       .click();
     await page.getByLabel("Your comment").fill("Please keep this feedback.");
     await page
@@ -248,7 +248,7 @@ test("clean-browser collaboration, private viewer assets, stale edits, and authe
       .locator(".cm-content")
       .fill("# Browser draft\n\nRecovery copy after revocation.\n");
     await page
-      .getByRole("button", { name: "Comment on page", exact: true })
+      .getByRole("button", { name: "Comment page", exact: true })
       .click();
     await page
       .getByLabel("Your comment")

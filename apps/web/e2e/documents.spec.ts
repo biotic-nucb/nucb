@@ -59,16 +59,10 @@ test("lists documents and opens the streamlined new-document form", async ({
   page,
 }) => {
   await page.goto("/documents");
-  const navigation = page.getByRole("navigation", { name: "Collections" });
+  await expect(page).toHaveURL("/");
   await expect(
-    navigation.getByRole("link", { name: "All documents", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
-  await expect(navigation.getByRole("link")).toHaveText([
-    "Home",
-    "All documents",
-    "My documents",
-    "Recently changed",
-  ]);
+    page.getByRole("navigation", { name: "Collections" }),
+  ).toHaveCount(0);
   const filters = page.getByRole("button", { name: "Search filters" });
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await filters.click();
@@ -183,7 +177,7 @@ test("restores the document type on reload and from older links", async ({
   await page.getByRole("button", { name: "Search filters" }).click();
   const type = page.getByRole("combobox", { name: "By type" });
   await type.selectOption("definition");
-  await expect(page).toHaveURL("/documents?type=definition");
+  await expect(page).toHaveURL("/?type=definition");
   await expect(page.getByText("Operating envelope")).toBeVisible();
   await expect(
     page
@@ -200,7 +194,7 @@ test("restores the document type on reload and from older links", async ({
   await expect(type).toHaveValue("definition");
   await expect(page.getByText("Operating envelope")).toBeVisible();
   await type.selectOption("");
-  await expect(page).toHaveURL("/documents");
+  await expect(page).toHaveURL("/?view=all-documents");
   await expect(page.getByText("Seed germination protocol")).toBeVisible();
   await page.goto("/documents/new/ai");
   await expect(page.getByLabel("Document type").locator("option")).toHaveText([
@@ -218,16 +212,16 @@ test("restores the document type on reload and from older links", async ({
   ).toHaveCount(1);
 });
 
-test("combines search, Mine, type, and Recent changes on a narrow screen", async ({
+test("combines search, Mine, type, and Recently changed on a narrow screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/documents?view=my-documents");
   const mine = page.getByRole("button", { name: "Mine", exact: true });
-  const recent = page.getByRole("button", { name: "Recent changes" });
+  const recent = page.getByRole("button", { name: "Recently changed" });
   const type = page.getByRole("combobox", { name: "By type" });
   const search = page.getByRole("searchbox", { name: "Search documents" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documents");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   await expect(mine).toHaveAttribute("aria-pressed", "true");
   await search.fill("seed test");
   await type.selectOption("component");
@@ -264,8 +258,9 @@ test("combines search, Mine, type, and Recent changes on a narrow screen", async
   await expect(type).toHaveValue("component");
   await expect(search).toHaveValue("seed test");
   await expect(mine).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("link", { name: "All documents", exact: true }).click();
-  await expect(page).toHaveURL("/documents");
+  await search.clear();
+  await type.selectOption("");
+  await expect(page).toHaveURL("/?view=all-documents");
   await expect(search).toHaveValue("");
   await expect(type).toHaveValue("");
   await expect(mine).toHaveAttribute("aria-pressed", "false");
@@ -747,6 +742,9 @@ test("creates and displays a fake editorial email", async ({ page }) => {
 
   await expect(page.getByText("Editorial request created")).toBeVisible();
   await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveAttribute("href", "/");
+  await expect(
     page.getByText("Clarify the germination steps.\nPreserve citations."),
   ).toBeVisible();
   await expect(
@@ -818,8 +816,8 @@ test("handles a stale document URL after a database reset", async ({
     await page.goto(path);
     await expect(page.getByRole("alert")).toContainText("Document not found");
     await expect(
-      page.getByRole("link", { name: "All documents" }),
-    ).toHaveAttribute("href", "/documents");
+      page.getByRole("link", { name: "← Home", exact: true }),
+    ).toHaveAttribute("href", "/");
     await expect(page.getByText(/prisma/i)).toHaveCount(0);
   }
 });
@@ -988,11 +986,12 @@ test("creates an AI edit draft from a document", async ({ page }) => {
   await expect(page).toHaveURL(
     `/documents/${documentId}/ai?draft=draft_T8VQN2S4WY`,
   );
-  await expect(
-    page
-      .locator(".page-heading")
-      .getByText("draft_T8VQN2S4WY", { exact: true }),
-  ).toBeVisible();
+  const mcpSection = page.getByRole("region", {
+    name: "Use automated AI agent communication (MCP)",
+  });
+  await expect(mcpSection).toBeVisible();
+  await expect(page.getByText("Draft ID:", { exact: true })).toHaveCount(0);
+  await expect(mcpSection.locator("code")).toContainText("draft_T8VQN2S4WY");
   await expect(
     page.getByRole("button", { name: "Create AI edit draft" }),
   ).toHaveCount(0);
@@ -1004,8 +1003,8 @@ test("creates an AI edit draft from a document", async ({ page }) => {
   ).toHaveAttribute("href", "/editorial-drafts/draft_T8VQN2S4WY/preview");
   expect(draftCreationCount).toBe(1);
   await page.getByRole("link", { name: /Back to document/ }).click();
-  await page.getByRole("link", { name: /All documents/ }).click();
-  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("link", { name: "← Home", exact: true }).click();
+  await expect(page).toHaveURL("/");
   await expect(
     page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeVisible();
@@ -1026,23 +1025,19 @@ test("creates an AI edit draft from a document", async ({ page }) => {
       name: "Help setting up your AI agent connection",
     }),
   ).toBeVisible();
-  const mcpSection = page.locator("details.agent-workflow").first();
-  await expect(mcpSection.locator("details")).toHaveCount(0);
+  await expect(page.locator("details.agent-workflow")).toHaveCount(0);
+  await page.evaluate(() => {
+    const key = "nucb.local-state";
+    const state = JSON.parse(localStorage.getItem(key) ?? '{"version":1}');
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...state, aiAgentWorkflow: { mcpExpanded: false } }),
+    );
+  });
+  await page.reload();
   await expect(
     mcpSection.getByRole("button", { name: "Copy MCP prompt" }),
   ).toBeVisible();
-  const savedMcpPreference = () =>
-    page.evaluate(
-      () =>
-        JSON.parse(localStorage.getItem("nucb.local-state") ?? "null")
-          ?.aiAgentWorkflow?.mcpExpanded,
-    );
-  await mcpSection.locator(":scope > summary").click();
-  await expect.poll(savedMcpPreference).toBe(false);
-  await page.reload();
-  await expect(mcpSection).not.toHaveAttribute("open");
-  await mcpSection.locator(":scope > summary").click();
-  await expect.poll(savedMcpPreference).toBe(true);
   await expect(
     page.getByRole("link", { name: "Open draft preview" }),
   ).toHaveAttribute("href", "/editorial-drafts/draft_T8VQN2S4WY/preview");
@@ -1140,7 +1135,9 @@ test("creates an AI edit draft from a document", async ({ page }) => {
     page.getByRole("button", { name: "Download AI Context" }),
   ).toBeVisible();
   await page.goBack();
-  await expect(mcpSection).toHaveAttribute("open", "");
+  await expect(
+    mcpSection.getByRole("button", { name: "Copy MCP prompt" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Manual agent sync", exact: true }),
   ).toBeVisible();
@@ -1298,21 +1295,18 @@ test("shows proposed changes for a style guide to any signed-in user", async ({
   );
 });
 
-test("restores the Recent changes filter from the sidebar URL after a reload", async ({
+test("restores Recently changed from a legacy URL and keeps it off after reload", async ({
   page,
 }) => {
-  await page.goto("/documents");
-  const link = page.getByRole("link", {
-    name: "Recently changed",
-    exact: true,
-  });
-  await link.click();
-  await expect(page).toHaveURL("/documents?view=recent");
-  const recent = page.getByRole("button", { name: "Recent changes" });
+  await page.goto("/documents?view=recent");
+  await expect(page).toHaveURL("/?view=recent");
+  const recent = page.getByRole("button", { name: "Recently changed" });
   await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await recent.click();
+  await expect(page).toHaveURL("/?view=all-documents");
   await page.reload();
-  await expect(recent).toHaveAttribute("aria-pressed", "true");
-  await expect(link).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Search filters" }).click();
+  await expect(recent).toHaveAttribute("aria-pressed", "false");
 });
 
 test("synchronizes independently scrolling panes using source locations", async ({
@@ -1864,7 +1858,9 @@ for (const hasCollision of [false, true])
     }
   });
 
-test("starts unfiltered when a legacy type was saved", async ({ page }) => {
+test("defaults to Recently changed when a legacy type was saved", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     localStorage.setItem(
       "nucb.local-state",
@@ -1875,11 +1871,12 @@ test("starts unfiltered when a legacy type was saved", async ({ page }) => {
     );
   });
   await page.goto("/documents");
-  await expect(
-    page.getByRole("link", { name: "All documents", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL("/");
   await expect(page.getByText("Seed germination protocol")).toBeVisible();
   await page.getByRole("button", { name: "Search filters" }).click();
+  await expect(
+    page.getByRole("button", { name: "Recently changed" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", { name: "By type" })).toHaveValue("");
 });
 

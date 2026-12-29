@@ -6,12 +6,13 @@ import {
 } from "./revisions.js";
 import { DocumentHeader } from "./DocumentHeader.js";
 import { PublicPostingNotice } from "./PublicPostingNotice.js";
-import { DocumentOwners } from "./DocumentOwners.js";
+import { DocumentOwners, NewDocumentOwners } from "./DocumentOwners.js";
 import {
   DocumentWorkSidebar,
   useDocumentWorkSidebar,
 } from "./DocumentWorkSidebar.js";
 import { CommentCard } from "../../components/CommentCard.js";
+import { PaginatedResults } from "../../components/PaginatedResults.js";
 import { RecordActionIcon } from "../../components/RecordActionIcon.js";
 import { RecordTime } from "../../components/RecordMetadata.js";
 import { useWorkingDraft, WorkingDraftStatus } from "./WorkingDrafts.js";
@@ -30,6 +31,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type UseQueryResult,
 } from "@tanstack/react-query";
 import {
   Link,
@@ -56,6 +58,7 @@ import { useAuth } from "../auth/AuthContext.js";
 import { formatRelativeTime } from "../../lib/time.js";
 import { CommentSelectionButton } from "../../components/CommentSelectionButton.js";
 import type { MarkdownMergeEditorHandle } from "../../components/MarkdownEditor.js";
+import { useCommentPages } from "./useCommentPages.js";
 
 const Editor = lazy(() =>
   import("../../components/MystDocumentEditor.js").then((module) => ({
@@ -182,10 +185,12 @@ function ProposedChangesPanel({ documentId }: { documentId: string }) {
 
 function CommentsPanel({
   document,
+  comments,
   commentFocus,
   onFocusComment,
 }: {
   document: DocumentData;
+  comments: UseQueryResult<DocumentCommentData[]>;
   commentFocus: { id: string } | null;
   onFocusComment(commentId: string): void;
 }) {
@@ -194,17 +199,15 @@ function CommentsPanel({
   const [anchor, setAnchor] = useState<CommentAnchorV1Data | null>(null);
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
-  const [includeClosed, setIncludeClosed] = useState(false);
-  const details = useRef<HTMLDetailsElement>(null);
-  const revealedComment = useRef<typeof commentFocus>(null);
   const focusedCommentId = commentFocus?.id ?? null;
-  const comments = useQuery({
-    queryKey: ["comments", document.id, includeClosed],
-    queryFn: () =>
-      api<ListResponse<DocumentCommentData>>(
-        `/documents/${document.id}/comments${includeClosed ? "" : "?disposition=open"}`,
-      ),
-  });
+  const {
+    items,
+    details,
+    includeClosed,
+    changeIncludeClosed,
+    openCount,
+    pagination,
+  } = useCommentPages(comments.data, commentFocus);
   const create = useMutation({
     mutationFn: () =>
       api<DocumentCommentData>(`/documents/${document.id}/comments`, {
@@ -249,56 +252,33 @@ function CommentsPanel({
       ]);
     },
   });
-  const items = comments.data?.items ?? [];
-  useEffect(() => {
-    if (
-      !commentFocus ||
-      !comments.data ||
-      revealedComment.current === commentFocus
-    )
-      return;
-    if (
-      !comments.data.items.some((comment) => comment.id === commentFocus.id)
-    ) {
-      if (!includeClosed) setIncludeClosed(true);
-      return;
-    }
-    if (details.current) details.current.open = true;
-    const card = window.document.getElementById(`comment-${commentFocus.id}`);
-    if (card?.getClientRects().length) {
-      // Follow each focus request once; later filtering and refreshes stay put.
-      revealedComment.current = commentFocus;
-      card.scrollIntoView({ block: "nearest" });
-    }
-  }, [commentFocus, comments.data, includeClosed]);
   return (
     <aside className="comments-panel" aria-label="Document comments">
       <details ref={details} open>
         <summary>
           Comments{" "}
-          <span className="comment-count">
-            {items.filter((comment) => comment.disposition === "open").length}{" "}
-            open
-          </span>
+          <span className="comment-count">{openCount} open</span>
         </summary>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => {
-            setAnchor(null);
-            setComposing(true);
-          }}
-        >
-          Comment on page
-        </button>
-        <CommentSelectionButton
-          value={document.contentMyst}
-          revision={document.currentVersion}
-          onSelect={(selection) => {
-            setAnchor(selection);
-            setComposing(true);
-          }}
-        />
+        <div className="form-actions comment-controls">
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => {
+              setAnchor(null);
+              setComposing(true);
+            }}
+          >
+            Comment page
+          </button>
+          <CommentSelectionButton
+            value={document.contentMyst}
+            revision={document.currentVersion}
+            onSelect={(selection) => {
+              setAnchor(selection);
+              setComposing(true);
+            }}
+          />
+        </div>
         {composing ? (
           <form
             className="comment-composer"
@@ -350,14 +330,12 @@ function CommentsPanel({
           <input
             type="checkbox"
             checked={includeClosed}
-            onChange={(e) => {
-              revealedComment.current = commentFocus;
-              setIncludeClosed(e.currentTarget.checked);
-            }}
+            onChange={(e) => changeIncludeClosed(e.currentTarget.checked)}
           />
           <span>Include closed</span>
         </label>
         {comments.isError ? <ErrorNotice error={comments.error} /> : null}
+        <PaginatedResults label="Document comments" pagination={pagination} />
         {items.length ? (
           <ol className="record-list comment-list">
             {items.map((comment) => (
@@ -481,6 +459,7 @@ function useDocumentId() {
 export function NewDocument() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const work = useDocumentWorkSidebar();
   const [documentType, setDocumentType] = useState<DocumentTypeData | "">("");
   const [contentMyst, setContentMyst] = useState(
     "# New document\n\nBegin writing here.\n",
@@ -498,20 +477,26 @@ export function NewDocument() {
     onSuccess: (document) => navigate(`/documents/${document.id}`),
   });
   const saveForLater = useMutation({
-    mutationFn: (body: {
+    mutationFn: ({
+      documentType,
+      contentMyst,
+    }: {
       documentType: DocumentTypeData;
       contentMyst: string;
+      openOwners?: boolean;
     }) =>
       api<SavedNewDocumentDraftData>("/documents/drafts", {
         method: "POST",
-        body: JSON.stringify(body),
+        body: JSON.stringify({ documentType, contentMyst }),
       }),
-    onSuccess: async () => {
+    onSuccess: async (saved, { openOwners }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["home"] }),
         queryClient.invalidateQueries({ queryKey: ["drafts"] }),
       ]);
-      navigate("/");
+      if (openOwners)
+        navigate(saved.href, { state: { showDraftOwners: true } });
+      else navigate("/");
     },
   });
   const busy = createDocument.isPending || saveForLater.isPending;
@@ -558,83 +543,135 @@ export function NewDocument() {
         }
       }}
     >
-      <DocumentBackNavigation to="/documents">
-        ← All documents
-      </DocumentBackNavigation>
+      <header ref={work.headingRef} className="document-work-heading">
+        <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
+      </header>
       <PublicPostingNotice />
       {createDocument.isError ? (
         <ErrorNotice error={createDocument.error} />
       ) : null}
       {saveForLater.isError ? <ErrorNotice error={saveForLater.error} /> : null}
-      <div className="form-card">
-        <form className="create-document-form" onSubmit={submit}>
-          <label>
-            <span>Document type</span>
-            <select
-              required
-              disabled={busy}
-              value={documentType}
-              onChange={(event) =>
-                setDocumentType(
-                  event.currentTarget.value as DocumentTypeData | "",
-                )
-              }
+      <div
+        className="document-with-comments document-work-layout"
+        data-work-open={work.open}
+      >
+        <div className="form-card">
+          <form className="create-document-form" onSubmit={submit}>
+            <label>
+              <span>Document type</span>
+              <select
+                required
+                aria-invalid={!documentType}
+                disabled={busy}
+                value={documentType}
+                onChange={(event) =>
+                  setDocumentType(
+                    event.currentTarget.value as DocumentTypeData | "",
+                  )
+                }
+              >
+                <option value="">Choose a type…</option>
+                {AVAILABLE_DOCUMENT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {documentTypeLabel(type)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="status-line">
+              The first <code># Heading</code> in the source is the document
+              title.
+            </p>
+            <div className="form-actions create-document-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy || !documentType}
+                onClick={() => {
+                  if (documentType)
+                    saveForLater.mutate({ documentType, contentMyst });
+                }}
+              >
+                {saveForLater.isPending ? "Saving…" : "Save draft"}
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  busy || !documentType || !titleFromContent(contentMyst)
+                }
+              >
+                {createDocument.isPending ? "Publishing…" : "Publish document"}
+              </button>
+              <Link className="button secondary" to="/documents">
+                Cancel
+              </Link>
+            </div>
+            <p className="status-line">
+              Save draft keeps this draft private and adds it to Continue your
+              work on Home. Publish document makes it available in the document
+              library.
+            </p>
+          </form>
+          <Suspense fallback={<p>Loading editor…</p>}>
+            <Editor
+              title={titleFromContent(contentMyst) || "New document"}
+              value={contentMyst}
+              onChange={setContentMyst}
+              readOnly={busy}
+              onSave={async (source) => {
+                if (!documentType || busy) return;
+                await saveForLater
+                  .mutateAsync({ documentType, contentMyst: source })
+                  .catch(() => undefined);
+              }}
+              showSaveButton={false}
+            />
+          </Suspense>
+        </div>
+        <DocumentWorkSidebar
+          open={work.open}
+          onChange={work.changeOpen}
+          feedback={
+            <aside
+              className="comments-panel preview-comments"
+              aria-label="Preview feedback"
             >
-              <option value="">Choose a type…</option>
-              {AVAILABLE_DOCUMENT_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {documentTypeLabel(type)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="status-line">
-            The first <code># Heading</code> in the source is the document
-            title.
-          </p>
-          <div className="form-actions create-document-actions">
+              <details open>
+                <summary>Comments</summary>
+                <p className="comment-help">
+                  Save this document as a draft to add comments.
+                </p>
+              </details>
+            </aside>
+          }
+        >
+          <NewDocumentOwners>
             <button
               type="button"
-              className="button secondary"
+              className="button secondary compact"
               disabled={busy || !documentType}
               onClick={() => {
-                if (documentType)
-                  saveForLater.mutate({ documentType, contentMyst });
+                if (documentType && !busy)
+                  saveForLater.mutate({
+                    documentType,
+                    contentMyst,
+                    openOwners: true,
+                  });
               }}
             >
-              {saveForLater.isPending ? "Saving…" : "Save draft"}
+              {saveForLater.isPending ? "Saving…" : "Save draft to add owners"}
             </button>
-            <button
-              type="submit"
-              disabled={busy || !documentType || !titleFromContent(contentMyst)}
-            >
-              {createDocument.isPending ? "Publishing…" : "Publish document"}
-            </button>
-            <Link className="button secondary" to="/documents">
-              Cancel
-            </Link>
-          </div>
-          <p className="status-line">
-            Save draft keeps this draft private and adds it to Continue your
-            work on Home. Publish document makes it available in the document
-            library.
-          </p>
-        </form>
-        <Suspense fallback={<p>Loading editor…</p>}>
-          <Editor
-            title={titleFromContent(contentMyst) || "New document"}
-            value={contentMyst}
-            onChange={setContentMyst}
-            readOnly={busy}
-            onSave={async (source) => {
-              if (!documentType || busy) return;
-              await saveForLater
-                .mutateAsync({ documentType, contentMyst: source })
-                .catch(() => undefined);
-            }}
-            showSaveButton={false}
-          />
-        </Suspense>
+          </NewDocumentOwners>
+          <details className="card document-draft-details">
+            <summary>Draft details</summary>
+            <dl>
+              <dt>Access</dt>
+              <dd>Private</dd>
+              <dt>Last saved</dt>
+              <dd>Not saved yet</dd>
+            </dl>
+          </details>
+        </DocumentWorkSidebar>
       </div>
     </main>
   );
@@ -659,8 +696,19 @@ export function DocumentView() {
   const workingDraft = useWorkingDraft(id);
   const commentHighlights = useQuery({
     queryKey: ["comments", id, "all"],
-    queryFn: () =>
-      api<ListResponse<DocumentCommentData>>(`/documents/${id}/comments`),
+    queryFn: async ({ signal }) => {
+      const items: DocumentCommentData[] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page: ListResponse<DocumentCommentData> = await api(
+          `/documents/${id}/comments${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+          { signal },
+        );
+        items.push(...page.items);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return items;
+    },
   });
   const deleteDocument = useMutation({
     mutationFn: () => api<void>(`/documents/${id}`, { method: "DELETE" }),
@@ -674,9 +722,7 @@ export function DocumentView() {
   if (document.isError) {
     return (
       <main id="main-content" className="narrow">
-        <DocumentBackNavigation to="/documents">
-          ← All documents
-        </DocumentBackNavigation>
+        <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
         <ErrorNotice error={document.error} />
       </main>
     );
@@ -721,9 +767,7 @@ export function DocumentView() {
         headingRef={work.headingRef}
         navigation={
           <>
-            <DocumentBackNavigation to="/documents">
-              ← All documents
-            </DocumentBackNavigation>
+            <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
           </>
         }
         title={document.data.title}
@@ -812,7 +856,7 @@ export function DocumentView() {
           <Suspense fallback={<p>Rendering document…</p>}>
             <Preview
               value={document.data.contentMyst}
-              commentHighlights={commentHighlights.data?.items ?? []}
+              commentHighlights={commentHighlights.data ?? []}
               focusedCommentId={work.focusedCommentId}
               onCommentClick={work.focusComment}
             />
@@ -822,13 +866,15 @@ export function DocumentView() {
           open={work.open}
           onChange={work.changeOpen}
           commentCount={
-            commentHighlights.data?.items.filter(
+            commentHighlights.data?.filter(
               (comment) => comment.disposition === "open",
             ).length
           }
           feedback={
             <CommentsPanel
+              key={document.data.id}
               document={document.data}
+              comments={commentHighlights}
               commentFocus={work.commentFocus}
               onFocusComment={work.focusComment}
             />

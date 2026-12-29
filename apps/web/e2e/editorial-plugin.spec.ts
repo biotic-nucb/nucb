@@ -32,6 +32,9 @@ test("shows the staging MCP prompt on an editorial draft", async ({ page }) => {
   );
   await page.goto("/editorial-drafts/open/private-draft-token");
   await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveAttribute("href", "/");
+  await expect(
     page.getByRole("heading", {
       name: "Use automated AI agent communication (MCP)",
       exact: true,
@@ -65,4 +68,9 @@ test("shows the staging MCP prompt on an editorial draft", async ({ page }) => {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await page.getByRole("link", { name: "← Home", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("heading", { name: "Home", exact: true }),
+  ).toBeVisible();
 });

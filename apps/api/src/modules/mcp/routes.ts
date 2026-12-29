@@ -128,8 +128,8 @@ export const MCP_SERVER_INSTRUCTIONS = `
       optionally pass an exact, unique quote from the downloaded Markdown; the server builds and verifies its anchor.
       General page comments have currentAnchor: null and anchorHealth: unanchored; they are intentionally unanchored.
     - Comments use the connected user's identity and record the MCP client as their source. Open means pending
-      feedback; the user can close it on the page. The Pending comments collection shows open feedback on their
-      documents and comments they added elsewhere; All documents includes the shared style guides.
+      feedback; the user can close it on the page. Your discussions on Home shows open feedback on their documents
+      and comments they added elsewhere. The document search on Home includes shared style guides.
     - Reading comments needs documents:read; creating comments also needs comments:create. Reauthorize the client
       if the scope is missing; existing grants are not automatically upgraded. A Draft bearer grants no permission
       to comment on unrelated published documents. Do not repeat a create call if success is uncertain: read comments first.

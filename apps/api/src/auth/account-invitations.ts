@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma, type Prisma } from "@nucb/database";
 import {
   sendDocumentInvitationEmail,
+  sendDraftInvitationEmail,
   sendGroupInvitationEmail,
 } from "./email.js";
 import { isSingleMailbox } from "./identifiers.js";
@@ -10,7 +11,9 @@ import { rateLimit } from "./rate-limit.js";
 import { tokenHash } from "./session.js";
 
 type InvitationContext =
-  { groupName: string } | { documentTitle: string; documentId: string };
+  | { groupName: string }
+  | { documentTitle: string; documentId: string }
+  | { draftTitle: string; draftId: string };
 
 const inviteLifetime = 7 * 24 * 60 * 60 * 1000;
 const deliveryWindow = 15 * 60 * 1000;
@@ -138,13 +141,21 @@ export async function dispatchAccountInvitation(
     delivery =
       "groupName" in context
         ? await sendGroupInvitationEmail(email, context.groupName, token, log)
-        : await sendDocumentInvitationEmail(
-            email,
-            context.documentTitle,
-            token,
-            log,
-            context.documentId,
-          );
+        : "draftId" in context
+          ? await sendDraftInvitationEmail(
+              email,
+              context.draftTitle,
+              token,
+              log,
+              context.draftId,
+            )
+          : await sendDocumentInvitationEmail(
+              email,
+              context.documentTitle,
+              token,
+              log,
+              context.documentId,
+            );
   } catch {
     await release();
     throw fail(

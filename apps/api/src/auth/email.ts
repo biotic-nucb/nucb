@@ -163,11 +163,11 @@ function sendAccountInvitationEmail(
   message: string,
   token: string,
   logger: Logger,
-  documentId?: string,
+  resource?: { key: "document" | "draft"; id: string },
 ) {
   const signupUrl = appUrl("/accept-invitation", token);
-  const url = documentId
-    ? `${signupUrl}&document=${encodeURIComponent(documentId)}`
+  const url = resource
+    ? `${signupUrl}&${resource.key}=${encodeURIComponent(resource.id)}`
     : signupUrl;
   const expiry = "The account setup link expires in seven days.";
   return deliver(
@@ -208,13 +208,35 @@ export function sendDocumentInvitationEmail(
     `You’ve been added as an owner of “${documentTitle}” on NucleusB.`,
     token,
     logger,
-    documentId,
+    { key: "document", id: documentId },
+  );
+}
+
+export function sendDraftInvitationEmail(
+  to: string,
+  draftTitle: string,
+  token: string,
+  logger: Logger,
+  draftId: string,
+) {
+  return sendAccountInvitationEmail(
+    to,
+    `You’ve been invited to edit the draft “${draftTitle}” on NucleusB.`,
+    token,
+    logger,
+    { key: "draft", id: draftId },
   );
 }
 
 export type AccessChangeNotice = {
   recipient: string;
-  kind: "group_added" | "group_removed" | "document_added" | "document_removed";
+  kind:
+    | "group_added"
+    | "group_removed"
+    | "document_added"
+    | "document_removed"
+    | "draft_added"
+    | "draft_removed";
   resourceId: string;
   resourceName: string;
 };
@@ -241,6 +263,14 @@ export async function sendAccessChangeEmail(
       "NucleusB document ownership updated",
       `Your direct ownership of “${resourceName}” was removed.`,
     ],
+    draft_added: [
+      "You were invited to edit a NucleusB draft",
+      `You can now edit the draft “${resourceName}”.`,
+    ],
+    draft_removed: [
+      "NucleusB draft access updated",
+      `Your direct access to the draft “${resourceName}” was removed.`,
+    ],
   } as const;
   const [subject, message] = messages[kind];
   const basePath =
@@ -249,9 +279,12 @@ export async function sendAccessChangeEmail(
       : kind === "document_added"
         ? "/documents/"
         : null;
-  const link = basePath
-    ? appUrl(`${basePath}${encodeURIComponent(resourceId)}`)
-    : null;
+  const link =
+    kind === "draft_added"
+      ? appUrl(`/editorial-drafts/${encodeURIComponent(resourceId)}/preview`)
+      : basePath
+        ? appUrl(`${basePath}${encodeURIComponent(resourceId)}`)
+        : null;
   await deliver(
     {
       to: recipient,

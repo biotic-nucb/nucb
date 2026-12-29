@@ -110,7 +110,7 @@ export async function editorialRoutes(app: FastifyInstance) {
     { schema: { params: Id } },
     async (request, reply) => {
       const principal = webPrincipal(request);
-      await draftForBrowser(request.params.id, principal);
+      await draftForBrowser(request.params.id, principal, { allowShared: true });
       const file = await request.file({
         limits: { fileSize: 10 * 1024 * 1024, files: 1 },
       });

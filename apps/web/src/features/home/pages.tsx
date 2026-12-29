@@ -1,12 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import {
-  Link,
-  Navigate,
-  NavLink,
-  useLocation,
-  useNavigate,
-  useSearchParams,
-} from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   useInfiniteQuery,
   useMutation,
@@ -23,6 +16,7 @@ import {
 } from "@nucb/contracts";
 import { api } from "../../lib/api.js";
 import { RecordActionIcon } from "../../components/RecordActionIcon.js";
+import { PaginatedResults } from "../../components/PaginatedResults.js";
 import {
   CommentRow,
   CommentTable,
@@ -39,15 +33,7 @@ import {
   documentSortValues,
 } from "./DocumentTable.js";
 
-const documentViews = [
-  { id: "all-documents", label: "All documents", href: "/documents" },
-  {
-    id: "my-documents",
-    label: "My documents",
-    href: "/documents?view=my-documents",
-  },
-  { id: "recent", label: "Recently changed", href: "/documents?view=recent" },
-];
+const homePageSize = 10;
 
 type DocumentFilters = {
   mine: boolean;
@@ -59,13 +45,15 @@ function readDocumentFilters(params: URLSearchParams): DocumentFilters {
   const view = params.get("view");
   const type = params.get("type") ?? view;
   return {
-    mine: view === "my-documents" || params.get("scope") === "mine",
-    recent: view === "recent",
+    mine:
+      view === "my-documents" ||
+      (params.get("scope") ?? params.get("recentScope")) === "mine",
+    recent: !view || view === "recent",
     type: DOCUMENT_TYPES.find((value) => value === type) ?? "",
   };
 }
 
-function CollectionIcon({ name }: { name: "home" | "search" | "filters" }) {
+function CollectionIcon({ name }: { name: "search" | "filters" }) {
   return (
     <svg
       className="collection-icon"
@@ -79,9 +67,7 @@ function CollectionIcon({ name }: { name: "home" | "search" | "filters" }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {name === "home" ? (
-        <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z" />
-      ) : name === "filters" ? (
+      {name === "filters" ? (
         <path d="M4 6h4m4 0h8M8 3v6M4 12h10m4 0h2m-6-3v6M4 18h6m4 0h6m-10-3v6" />
       ) : (
         <>
@@ -93,102 +79,6 @@ function CollectionIcon({ name }: { name: "home" | "search" | "filters" }) {
   );
 }
 
-function LinkArrow() {
-  return <span aria-hidden="true"> →</span>;
-}
-
-function Navigation() {
-  const { pathname } = useLocation();
-  const [params] = useSearchParams();
-  const { mine, recent } = readDocumentFilters(params);
-  const currentView = recent
-    ? "recent"
-    : mine
-      ? "my-documents"
-      : "all-documents";
-  return (
-    <aside className="collection-navigation">
-      <nav aria-label="Collections">
-        <NavLink to="/" end>
-          <CollectionIcon name="home" />
-          Home
-        </NavLink>
-        <p className="eyebrow">Documents</p>
-        {documentViews.map(({ id, label, href }) => (
-          <Link
-            key={id}
-            to={href}
-            aria-current={
-              pathname === "/documents" && currentView === id
-                ? "page"
-                : undefined
-            }
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-    </aside>
-  );
-}
-function Shell({
-  title,
-  children,
-  search = false,
-}: {
-  title: string;
-  children: ReactNode;
-  search?: boolean;
-}) {
-  const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="page-shell collection-shell"
-    >
-      <Navigation />
-      <div className="collection-content">
-        <div className="page-heading split-heading collection-heading">
-          <h1>{title}</h1>
-          <DocumentEditMenu
-            label="New document"
-            manualEditTo="/documents/new"
-            aiAssistedEditTo="/documents/new/ai"
-          />
-        </div>
-        {search ? (
-          <form
-            className="home-search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              navigate(
-                `/documents?view=all-documents&q=${encodeURIComponent(query)}`,
-              );
-            }}
-          >
-            <label className="search-field">
-              <CollectionIcon name="search" />
-              <span className="sr-only">Search documents</span>
-              <input
-                type="search"
-                maxLength={300}
-                placeholder="Search documents"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <button className="collection-search-submit" aria-label="Search">
-              <LinkArrow />
-            </button>
-          </form>
-        ) : null}
-        {children}
-      </div>
-    </main>
-  );
-}
 function useSummary<T>(path: string, personalKey: string, poll = false) {
   const { user } = useAuth();
   return useInfiniteQuery({
@@ -205,18 +95,70 @@ function useSummary<T>(path: string, personalKey: string, poll = false) {
     refetchInterval: poll ? 5000 : false,
   });
 }
+
+function usePagedSummary<T>(path: string, personalKey: string, poll = false) {
+  const { user } = useAuth();
+  const query = useSummary<T>(path, personalKey, poll);
+  const collection = JSON.stringify([user?.id, path]);
+  const [selection, setSelection] = useState({ collection, index: 0 });
+  const pages = query.data?.pages ?? [];
+  const lastPage = pages.at(-1);
+  const lastIndex = Math.max(
+    0,
+    pages.length - (lastPage?.items.length === 0 ? 2 : 1),
+  );
+  const index =
+    selection.collection === collection
+      ? Math.min(selection.index, lastIndex)
+      : 0;
+
+  if (selection.collection !== collection || selection.index !== index) {
+    setSelection({ collection, index });
+  }
+
+  const canGoNext = index < lastIndex || query.hasNextPage;
+
+  async function nextPage() {
+    const nextIndex = index + 1;
+    if (nextIndex > lastIndex) {
+      const result = await query.fetchNextPage({ cancelRefetch: false });
+      if (!result.data?.pages[nextIndex]?.items.length) return;
+    }
+    setSelection((current) =>
+      current.collection === collection && current.index === index
+        ? { collection, index: nextIndex }
+        : current,
+    );
+  }
+
+  return {
+    items: pages[index]?.items ?? [],
+    query,
+    retry: query.isFetchNextPageError ? nextPage : query.refetch,
+    pagination: {
+      page: index + 1,
+      canGoNext,
+      loadingNext: query.isFetchingNextPage,
+      disableNext: index === lastIndex && query.isFetching,
+      nextPage,
+      previousPage: () => setSelection({ collection, index: index - 1 }),
+    },
+  };
+}
+
 function QueryState({
   query,
   empty,
+  retry,
 }: {
   query: {
     isPending: boolean;
     isError: boolean;
     error: Error | null;
     data?: { pages: { items: unknown[] }[] };
-    refetch: () => unknown;
   };
   empty: string;
+  retry: () => unknown;
 }) {
   return (
     <>
@@ -224,7 +166,7 @@ function QueryState({
       {query.isError ? (
         <div role="alert" className="notice error">
           <p>Couldn’t load this section. {query.error?.message}</p>
-          <button className="secondary" onClick={() => void query.refetch()}>
+          <button className="secondary" onClick={() => void retry()}>
             Try again
           </button>
         </div>
@@ -349,23 +291,25 @@ function WorkRow({
                 ? ` · ${item.targets.length} documents`
                 : null}
             </span>
-            <button
-              className="document-table-discard"
-              type="button"
-              aria-label={discardLabel}
-              title={discardLabel}
-              disabled={discard.isPending}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Discard this unfinished work? This cannot be undone.",
+            {!item.sharedWithYou ? (
+              <button
+                className="document-table-discard"
+                type="button"
+                aria-label={discardLabel}
+                title={discardLabel}
+                disabled={discard.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Discard this unfinished work? This cannot be undone.",
+                    )
                   )
-                )
-                  discard.mutate();
-              }}
-            >
-              <RecordActionIcon name="delete" />
-            </button>
+                    discard.mutate();
+                }}
+              >
+                <RecordActionIcon name="delete" />
+              </button>
+            ) : null}
           </div>
         }
       />
@@ -402,20 +346,21 @@ function WorkRow({
 }
 
 export function WorkSection() {
-  const query = useSummary<WorkSummary>(
-    "/home/work?limit=3&filter=all&order=recent",
+  const { items, query, retry, pagination } = usePagedSummary<WorkSummary>(
+    `/home/work?limit=${homePageSize}&filter=all&order=recent`,
     "work",
     true,
   );
   const drafts = useSummary<WorkSummary>(
-    "/home/work?limit=1&filter=drafts",
+    "/home/work?limit=1&filter=drafts&ownedOnly=true",
     "publishable-drafts",
     true,
   );
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
   const hasDrafts = drafts.data
     ? drafts.data.pages.some((page) => page.items.length > 0)
-    : items.some((item) => item.kind === "draft");
+    : (query.data?.pages.some((page) =>
+        page.items.some((item) => item.kind === "draft" && !item.sharedWithYou),
+      ) ?? false);
   const refresh = () => Promise.all([query.refetch(), drafts.refetch()]);
   return (
     <section aria-labelledby="work-heading" className="home-section">
@@ -423,85 +368,31 @@ export function WorkSection() {
         hasDrafts={hasDrafts}
         heading={<h2 id="work-heading">Continue your work</h2>}
       >
-        <QueryState query={query} empty="No unfinished work." />
-        {items.length ? (
-          <DocumentTableFrame
-            label="Work items"
-            activity
-            rows={items.map((item) =>
-              workTableEntry(item, `${item.kind}:${item.id}`, refresh),
-            )}
-          />
-        ) : null}
-        {query.hasNextPage ? (
-          <button
-            className="secondary"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {query.isFetchingNextPage ? "Loading…" : "Load more work"}
-          </button>
-        ) : null}
+        <QueryState query={query} retry={retry} empty="No unfinished work." />
+        <PaginatedResults label="Work items" pagination={pagination}>
+          {items.length ? (
+            <DocumentTableFrame
+              label="Work items"
+              activity
+              rows={items.map((item) =>
+                workTableEntry(item, `${item.kind}:${item.id}`, refresh),
+              )}
+            />
+          ) : null}
+        </PaginatedResults>
       </PublishAllDrafts>
     </section>
   );
 }
 
-export function RecentSection() {
-  const [params, setParams] = useSearchParams();
-  const scope = params.get("recentScope") === "mine" ? "mine" : "all";
-  const query = useSummary<PublicationSummary>(
-    `/home/publications?limit=5&scope=${scope}`,
-    "publications",
-  );
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  return (
-    <section className="home-section" aria-labelledby="recent-heading">
-      <div className="section-heading">
-        <h2 id="recent-heading">Recently changed</h2>
-      </div>
-      <div
-        className="segmented-control collection-scope-tabs"
-        role="group"
-        aria-label="Published changes"
-      >
-        {[
-          ["all", "All documents"],
-          ["mine", "My documents"],
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={scope === value}
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.set("recentScope", value);
-              setParams(next);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <QueryState
-        query={query}
-        empty={
-          scope === "mine"
-            ? "No published changes in this collection."
-            : "No published documents yet."
-        }
-      />
-      <DocumentTable items={items} alignWithWork />
-    </section>
-  );
-}
 export function DiscussionSection() {
   const queryClient = useQueryClient();
-  const query = useSummary<DiscussionSummary>(
-    "/home/discussions?limit=3",
-    "discussions",
-    true,
-  );
+  const { items, query, retry, pagination } =
+    usePagedSummary<DiscussionSummary>(
+      `/home/discussions?limit=${homePageSize}`,
+      "discussions",
+      true,
+    );
   const close = useMutation({
     mutationFn: ({
       documentId,
@@ -524,7 +415,6 @@ export function DiscussionSection() {
       ]);
     },
   });
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <section className="home-section" aria-labelledby="discussions-heading">
       <div className="section-heading">
@@ -532,100 +422,121 @@ export function DiscussionSection() {
       </div>
       <QueryState
         query={query}
+        retry={retry}
         empty="No open discussions on your documents or comments."
       />
       {close.error ? <p role="alert">{close.error.message}</p> : null}
-      {items.length ? (
-        <CommentTable
-          label="Your discussions"
-          rows={items.map((item) => {
-            const {
-              id,
-              documentId,
-              documentTitle,
-              href,
-              author,
-              createdAt,
-              excerpt,
-              close: closeDetails,
-            } = item;
-            return {
-              key: id,
-              values: commentSortValues({
+      <PaginatedResults label="Your discussions" pagination={pagination}>
+        {items.length ? (
+          <CommentTable
+            label="Your discussions"
+            rows={items.map((item) => {
+              const {
+                id,
+                documentId,
                 documentTitle,
+                href,
                 author,
                 createdAt,
-                body: excerpt,
-              }),
-              content: (
-                <CommentRow
-                  id={id}
-                  document={{ title: documentTitle, href }}
-                  author={author}
-                  createdAt={createdAt}
-                  body={excerpt}
-                  actions={
-                    closeDetails ? (
-                      <button
-                        type="button"
-                        className="text-button record-action"
-                        disabled={close.isPending}
-                        onClick={() =>
-                          close.mutate({
-                            id,
-                            documentId,
-                            rowVersion: closeDetails.rowVersion,
-                          })
-                        }
-                      >
-                        <RecordActionIcon name="close" />
-                        Close
-                      </button>
-                    ) : null
-                  }
-                />
-              ),
-            };
-          })}
-        />
-      ) : null}
-      {query.hasNextPage ? (
-        <button
-          className="secondary"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {query.isFetchingNextPage ? "Loading…" : "Load more comments"}
-        </button>
-      ) : null}
+                excerpt,
+                close: closeDetails,
+              } = item;
+              return {
+                key: id,
+                values: commentSortValues({
+                  documentTitle,
+                  author,
+                  createdAt,
+                  body: excerpt,
+                }),
+                content: (
+                  <CommentRow
+                    id={id}
+                    document={{ title: documentTitle, href }}
+                    author={author}
+                    createdAt={createdAt}
+                    body={excerpt}
+                    actions={
+                      closeDetails ? (
+                        <button
+                          type="button"
+                          className="text-button record-action"
+                          disabled={close.isPending}
+                          onClick={() =>
+                            close.mutate({
+                              id,
+                              documentId,
+                              rowVersion: closeDetails.rowVersion,
+                            })
+                          }
+                        >
+                          <RecordActionIcon name="close" />
+                          Close
+                        </button>
+                      ) : null
+                    }
+                  />
+                ),
+              };
+            })}
+          />
+        ) : null}
+      </PaginatedResults>
     </section>
   );
 }
 export function HomePage() {
   return (
-    <Shell title="Home" search>
-      <RecentSection />
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="page-shell collection-shell"
+    >
+      <div className="page-heading split-heading collection-heading">
+        <h1>Home</h1>
+        <DocumentEditMenu
+          label="New document"
+          manualEditTo="/documents/new"
+          aiAssistedEditTo="/documents/new/ai"
+        />
+      </div>
+      <DocumentSearch />
       <WorkSection />
       <DiscussionSection />
-    </Shell>
+    </main>
   );
 }
-export function DocumentList() {
+
+export function DocumentSearchRedirect() {
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  const view = params.get("view");
+  if (view && ["my-drafts", "saved-edits", "pending-comments"].includes(view))
+    return <Navigate replace to="/" />;
+
+  // Older search links with filters defaulted to library order.
+  if (!view && ["q", "type", "scope"].some((key) => params.has(key))) {
+    params.set("view", "all-documents");
+  }
+  return (
+    <Navigate replace to={{ pathname: "/", search: params.toString(), hash }} />
+  );
+}
+
+function DocumentSearch() {
   const [params, setParams] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const { mine, recent, type } = readDocumentFilters(params);
-  const hasFilters = mine || recent || Boolean(type);
-  const expanded = filtersOpen ?? hasFilters;
+  const hasFilters = mine || Boolean(type);
+  const expanded =
+    filtersOpen ?? (hasFilters || params.get("view") === "recent");
   const q = params.get("q") ?? "";
-  const query = useSummary<PublicationSummary>(
-    `/home/publications?limit=30&order=${recent ? "recent" : "library"}&scope=${mine ? "mine" : "all"}&q=${encodeURIComponent(q)}${type ? `&type=${type}` : ""}`,
-    "library",
-  );
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const view = params.get("view");
-  if (view && ["my-drafts", "saved-edits", "pending-comments"].includes(view))
-    return <Navigate replace to="/" />;
+  const { items, query, retry, pagination } =
+    usePagedSummary<PublicationSummary>(
+      `/home/publications?limit=${homePageSize}&order=${recent ? "recent" : "library"}&scope=${mine ? "mine" : "all"}&q=${encodeURIComponent(q)}${type ? `&type=${type}` : ""}`,
+      "publications",
+    );
 
   function setFilters({
     mine: nextMine = mine,
@@ -633,11 +544,11 @@ export function DocumentList() {
     type: nextType = type,
   }: Partial<DocumentFilters>) {
     const next = new URLSearchParams(params);
-    if (nextRecent) next.set("view", "recent");
-    else if (nextMine) next.set("view", "my-documents");
-    else next.delete("view");
-    if (nextRecent && nextMine) next.set("scope", "mine");
+    if (nextRecent) next.delete("view");
+    else next.set("view", "all-documents");
+    if (nextMine) next.set("scope", "mine");
     else next.delete("scope");
+    next.delete("recentScope");
     if (nextType) next.set("type", nextType);
     else next.delete("type");
     setFiltersOpen(true);
@@ -652,7 +563,7 @@ export function DocumentList() {
   }
 
   return (
-    <Shell title="Documents">
+    <>
       <div className="document-search" role="search" aria-label="Documents">
         <div className="document-search-row">
           <label className="search-field">
@@ -733,30 +644,32 @@ export function DocumentList() {
             aria-pressed={recent}
             onClick={() => setFilters({ recent: !recent })}
           >
-            Recent changes
+            Recently changed
           </button>
         </div>
       </div>
-      <QueryState
-        query={query}
-        empty={
-          q
-            ? `No documents match “${q}”. Edit or clear your search.`
-            : hasFilters
-              ? "No documents match these filters."
-              : "No published documents yet."
-        }
-      />
-      <DocumentTable items={items} />
-      {query.hasNextPage ? (
-        <button
-          className="secondary"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          Load more documents
-        </button>
-      ) : null}
-    </Shell>
+      <section
+        className="home-section"
+        aria-labelledby="search-results-heading"
+      >
+        <div className="section-heading">
+          <h2 id="search-results-heading">Search results</h2>
+        </div>
+        <QueryState
+          query={query}
+          retry={retry}
+          empty={
+            q
+              ? `No documents match “${q}”. Edit or clear your search.`
+              : hasFilters
+                ? "No documents match these filters."
+                : "No published documents yet."
+          }
+        />
+        <PaginatedResults label="Documents" pagination={pagination}>
+          <DocumentTable items={items} alignWithWork />
+        </PaginatedResults>
+      </section>
+    </>
   );
 }

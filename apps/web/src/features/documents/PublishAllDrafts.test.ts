@@ -25,7 +25,7 @@ describe("publishing all drafts", () => {
 
   it("includes new and existing documents, deduplicates drafts, and uses current revisions", async () => {
     request.mockImplementation(async (path, options) => {
-      if (path === "/home/work?limit=100&filter=drafts")
+      if (path === "/home/work?limit=100&filter=drafts&ownedOnly=true")
         return {
           items: [draft("draft_new"), draft("draft_edit")],
           nextCursor: null,
@@ -74,7 +74,7 @@ describe("publishing all drafts", () => {
       preview({ documents: [] }),
     ];
     request.mockImplementation(async (path) => {
-      if (path === "/home/work?limit=100&filter=drafts")
+      if (path === "/home/work?limit=100&filter=drafts&ownedOnly=true")
         return {
           items: previews.map((_, index) => draft(`draft_${index}`)),
           nextCursor: null,
@@ -103,7 +103,7 @@ describe("publishing all drafts", () => {
 
   it("continues after a changed draft or unavailable preview and reports partial publication", async () => {
     request.mockImplementation(async (path) => {
-      if (path === "/home/work?limit=100&filter=drafts")
+      if (path === "/home/work?limit=100&filter=drafts&ownedOnly=true")
         return { items: ["advanced", "unready", "partial", "ok"].map(draft) };
 
       if (path === "/editorial-drafts/unready/preview")

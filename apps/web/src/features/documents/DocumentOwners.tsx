@@ -1,6 +1,6 @@
 import { AddOwnerForm } from "./OwnerInviteForm.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type {
   DocumentData,
   DocumentAccessListData,
@@ -72,6 +72,37 @@ function EveryoneWithAccess({ documentId }: { documentId: string }) {
   );
 }
 
+export function DocumentOwnersPanel({
+  children,
+  open,
+}: {
+  children: ReactNode;
+  open?: boolean;
+}) {
+  return (
+    <aside className="card ownership-panel" aria-label="Document ownership">
+      <details open={open}>
+        <summary>Owners</summary>
+        {children}
+      </details>
+    </aside>
+  );
+}
+
+export function NewDocumentOwners({ children }: { children?: ReactNode }) {
+  const { user } = useAuth();
+  return (
+    <DocumentOwnersPanel>
+      {user ? (
+        <ul>
+          <li>{user.displayName}</li>
+        </ul>
+      ) : null}
+      {children}
+    </DocumentOwnersPanel>
+  );
+}
+
 export function DocumentOwners({ document }: { document: DocumentData }) {
   const { user } = useAuth();
   const ownership = useQuery({
@@ -95,59 +126,58 @@ export function DocumentOwners({ document }: { document: DocumentData }) {
   });
   const owners = ownership.data?.owners ?? document.owners ?? [];
   return (
-    <aside className="card ownership-panel" aria-label="Document ownership">
-      <details>
-        <summary>Owners</summary>
-        {ownership.isPending ? <p>Loading owners…</p> : null}
-        {ownership.isError ? (
-          <p className="notice error" role="alert">
-            Couldn’t load owners. {ownership.error.message}
-          </p>
-        ) : null}
-        <ul>
-          {owners.map((owner) => {
-            const group = "groupId" in owner;
-            return (
-              <li
-                key={group ? `group:${owner.groupId}` : `user:${owner.userId}`}
-              >
-                <span>{owner.displayName}</span>
-                {group && <small> (group)</small>}
-                {!group && owner.pending && <small> (Pending)</small>}
-                {document.canEditDirectly && (
-                  <>
-                    {" "}
-                    <button
-                      className="text-button"
-                      type="button"
-                      disabled={remove.isPending}
-                      aria-label={
-                        group
-                          ? `Remove group ${owner.displayName}`
-                          : `Remove ${owner.displayName}`
-                      }
-                      onClick={() => remove.mutate(owner)}
-                    >
-                      Remove
-                    </button>
-                  </>
-                )}
-              </li>
-            );
-          })}
-          {document.canEditDirectly && (
-            <li>
-              <EveryoneWithAccess documentId={document.id} />
+    <DocumentOwnersPanel>
+      {ownership.isPending ? <p>Loading owners…</p> : null}
+      {ownership.isError ? (
+        <p className="notice error" role="alert">
+          Couldn’t load owners. {ownership.error.message}
+        </p>
+      ) : null}
+      <ul>
+        {owners.map((owner) => {
+          const group = "groupId" in owner;
+          return (
+            <li
+              key={group ? `group:${owner.groupId}` : `user:${owner.userId}`}
+            >
+              <span>{owner.displayName}</span>
+              {group && <small> (group)</small>}
+              {!group && owner.pending && <small> (Pending)</small>}
+              {document.canEditDirectly && (
+                <>
+                  {" "}
+                  <button
+                    className="text-button"
+                    type="button"
+                    disabled={remove.isPending}
+                    aria-label={
+                      group
+                        ? `Remove group ${owner.displayName}`
+                        : `Remove ${owner.displayName}`
+                    }
+                    onClick={() => remove.mutate(owner)}
+                  >
+                    Remove
+                  </button>
+                </>
+              )}
             </li>
-          )}
-        </ul>
-        {remove.isError && (
-          <p className="notice error" role="alert">
-            {remove.error.message}
-          </p>
+          );
+        })}
+        {document.canEditDirectly && (
+          <li>
+            <EveryoneWithAccess documentId={document.id} />
+          </li>
         )}
-        {document.canEditDirectly && <AddOwnerForm documentId={document.id} />}
-      </details>
-    </aside>
+      </ul>
+      {remove.isError && (
+        <p className="notice error" role="alert">
+          {remove.error.message}
+        </p>
+      )}
+      {document.canEditDirectly && (
+        <AddOwnerForm ownerPath={`/documents/${document.id}/owners`} />
+      )}
+    </DocumentOwnersPanel>
   );
 }

@@ -26,11 +26,11 @@ for (const revision of [0, 1]) {
     await page.goto(`/documents/${doc}/edit`);
     const panel = page.getByRole("complementary", { name: "Preview feedback" });
     const action = panel.getByRole("button", {
-      name: "Comment on selection",
+      name: "Comment selection",
       exact: true,
     });
     await expect(
-      panel.getByRole("button", { name: "Comment on page", exact: true }),
+      panel.getByRole("button", { name: "Comment page", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText("Save the initial source to enable draft comments."),
@@ -78,7 +78,7 @@ test("saves new text before attaching a comment and preserves both after a faile
   await selectPassage(paragraph);
   const panel = page.getByRole("complementary", { name: "Preview feedback" });
   await panel
-    .getByRole("button", { name: "Comment on selection", exact: true })
+    .getByRole("button", { name: "Comment selection", exact: true })
     .click();
   await expect(
     panel.getByText(
@@ -127,7 +127,7 @@ test("allows a page comment on the first rendered draft while preserving unsaved
     .click();
   const panel = page.getByRole("complementary", { name: "Preview feedback" });
   await panel
-    .getByRole("button", { name: "Comment on page", exact: true })
+    .getByRole("button", { name: "Comment page", exact: true })
     .click();
   await panel
     .getByLabel("Your comment")

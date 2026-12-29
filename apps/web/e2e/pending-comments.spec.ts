@@ -68,7 +68,7 @@ test("creates a general page comment on someone else's style guide", async ({
   });
   await page.goto(`/documents/${docGuid}`);
   await page
-    .getByRole("button", { name: "Comment on page", exact: true })
+    .getByRole("button", { name: "Comment page", exact: true })
     .click();
   await page.getByRole("textbox", { name: "Your comment" }).fill(comment.body);
   await page.getByRole("button", { name: "Add comment", exact: true }).click();
@@ -85,12 +85,14 @@ test("creates a general page comment on someone else's style guide", async ({
   );
 });
 
-test("reviews pending comments across pages, loads more and closes feedback", async ({
+test("pages through pending comments and closes feedback", async ({
   page,
 }) => {
-  let closed = false;
+  const secondCommentId = "00000000-0000-4000-8000-000000000003";
+  const closed = new Set<string>();
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
+    const closingId = url.pathname.split("/").at(-2);
     let body: unknown = { items: [] };
     if (url.pathname.endsWith("/auth/me"))
       body = {
@@ -100,12 +102,12 @@ test("reviews pending comments across pages, loads more and closes feedback", as
         emailVerified: true,
       };
     else if (url.pathname.endsWith("/home/discussions")) {
-      const secondPage = url.searchParams.has("cursor");
-      const id = secondPage
-        ? "00000000-0000-4000-8000-000000000003"
-        : commentId;
+      const id =
+        url.searchParams.has("cursor") || closed.has(commentId)
+          ? secondCommentId
+          : commentId;
       body = {
-        items: closed
+        items: closed.has(id)
           ? []
           : [
               {
@@ -114,7 +116,7 @@ test("reviews pending comments across pages, loads more and closes feedback", as
                 documentTitle: "Definition style guide",
                 author: comment.author,
                 authorId,
-                excerpt: secondPage
+                excerpt: id === secondCommentId
                   ? "Clarify these conventions."
                   : comment.body,
                 relationship: "Your comment",
@@ -123,12 +125,13 @@ test("reviews pending comments across pages, loads more and closes feedback", as
                 close: { rowVersion: 1 },
               },
             ],
-        nextCursor: !closed && !secondPage ? commentId : null,
+        nextCursor:
+          id === commentId && !closed.has(secondCommentId) ? commentId : null,
       };
-    } else if (url.pathname.endsWith(`/comments/${commentId}/close`)) {
+    } else if (url.pathname.endsWith("/close") && closingId) {
       expect(route.request().postDataJSON()).toEqual({ rowVersion: 1 });
-      closed = true;
-      body = { ...comment, disposition: "closed" };
+      closed.add(closingId);
+      body = { ...comment, id: closingId, disposition: "closed" };
     }
     await route.fulfill({
       contentType: "application/json",
@@ -149,9 +152,10 @@ test("reviews pending comments across pages, loads more and closes feedback", as
   await expect(
     page.getByRole("button", { name: "Publish all drafts", exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Load more comments", exact: true })
-    .click();
+  const pager = page.getByRole("navigation", {
+    name: "Your discussions pagination",
+  });
+  await pager.getByRole("button", { name: "Next", exact: true }).click();
   await expect(
     page.getByText("Clarify these conventions.", { exact: true }),
   ).toBeVisible();
@@ -159,10 +163,11 @@ test("reviews pending comments across pages, loads more and closes feedback", as
     path: "/tmp/biotic-pending-comments.png",
     fullPage: true,
   });
-  await page
-    .getByRole("button", { name: "Close", exact: true })
-    .first()
-    .click();
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  await close.click();
+  await expect(page.getByText(comment.body, { exact: true })).toBeVisible();
+  await expect(pager).toHaveCount(0);
+  await close.click();
   await expect(
     page.getByText("No open discussions on your documents or comments.", {
       exact: true,

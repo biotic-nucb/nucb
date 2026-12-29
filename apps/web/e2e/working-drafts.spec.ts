@@ -19,7 +19,7 @@ test("keeps the document and unfinished comment mounted during draft polling", a
   const body = page.locator(".document-body");
   await expect(body).toContainText("Published text.");
   const originalBody = await body.elementHandle();
-  await page.getByRole("button", { name: "Comment on page" }).click();
+  await page.getByRole("button", { name: "Comment page" }).click();
   const comment = page.getByRole("textbox", { name: "Your comment" });
   await comment.fill("An unfinished comment");
   await page.clock.install({ time: new Date("2026-10-28T12:00:00Z") });

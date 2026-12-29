@@ -1,4 +1,4 @@
-import { DocumentId } from "@nucb/contracts";
+import { DocumentId, DraftId } from "@nucb/contracts";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
@@ -279,7 +279,7 @@ export function VerifyEmailPage() {
         <>
           <p>Your email address is verified. Your account is ready.</p>
           <Link className="button" to="/">
-            Continue to NucleusB
+            Home
           </Link>
         </>
       ) : token ? (
@@ -455,12 +455,18 @@ export function ResetPasswordPage() {
 }
 
 const invitationDocumentPattern = new RegExp(DocumentId.pattern!);
+const invitationDraftPattern = new RegExp(DraftId.pattern!);
 
 export function AcceptInvitationPage() {
   const { acceptUser } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
+  const draftId = params.get("draft");
+  const draftPath =
+    draftId && invitationDraftPattern.test(draftId)
+      ? `/editorial-drafts/${draftId}/preview`
+      : null;
   const documentId = params.get("document");
   const documentPath =
     documentId && invitationDocumentPattern.test(documentId)
@@ -485,7 +491,7 @@ export function AcceptInvitationPage() {
         body: JSON.stringify({ token, displayName, password }),
       });
       acceptUser(user);
-      navigate(documentPath ?? "/settings#groups", { replace: true });
+      navigate(draftPath ?? documentPath ?? "/settings#groups", { replace: true });
     } catch (caught) {
       setError(messageFor(caught));
     } finally {

@@ -41,10 +41,10 @@ import {
 const Params = Type.Object({ id: DocumentId });
 const UserOwnerParams = Type.Object({ id: DocumentId, userId: Id });
 const GroupOwnerParams = Type.Object({ id: DocumentId, groupId: Id });
-const CandidateQuery = Type.Object({
+export const CandidateQuery = Type.Object({
   q: Type.String({ minLength: 1, maxLength: 254 }),
 });
-const InviteOwnerBody = Type.Object({
+export const InviteOwnerBody = Type.Object({
   email: Type.String({ minLength: 1, maxLength: 254 }),
 });
 const GrantGroupBody = Type.Union([
@@ -101,7 +101,7 @@ async function grantGroup(
   return { groupId: group.id, displayName: group.name };
 }
 
-const invitationUserSelect = {
+export const invitationUserSelect = {
   id: true,
   displayName: true,
   email: true,
@@ -115,16 +115,16 @@ type InvitationUser = Prisma.UserGetPayload<{
 }>;
 type OwnedDocument = { id: string; title: string };
 
-const userOwner = (user: InvitationUser) => ({
+export const userOwner = (user: InvitationUser) => ({
   userId: user.id,
   displayName: user.displayName,
   ...(user.passwordHash ? {} : { pending: true as const }),
 });
 
-const requiresSetupLink = (user: InvitationUser) =>
+export const requiresSetupLink = (user: InvitationUser) =>
   !user.passwordHash && (!user.invitation || needsInvitation(user.invitation));
 
-function inviteRequired(email: string): never {
+export function inviteRequired(email: string): never {
   requireInvitationEmail(email);
   throw fail(
     "DOCUMENT_INVITE_REQUIRED",
@@ -185,7 +185,10 @@ const ambiguousOwner = () =>
     409,
   );
 
-async function findOwnerByEmail(tx: Prisma.TransactionClient, email: string) {
+export async function findOwnerByEmail(
+  tx: Prisma.TransactionClient,
+  email: string,
+) {
   const accounts = await tx.user.findMany({
     where: { email: { equals: escapeLike(email), mode: "insensitive" } },
     select: invitationUserSelect,
@@ -270,7 +273,7 @@ async function requireRemainingOwner(
     );
 }
 
-async function findOwnerTarget(
+export async function findOwnerTarget(
   tx: Prisma.TransactionClient,
   raw: string,
 ): Promise<{ groupId: string } | { userId: string }> {
@@ -301,6 +304,53 @@ async function findOwnerTarget(
     "No registered user or group matches that entry",
     404,
   );
+}
+
+export async function findOwnerCandidates(
+  term: string,
+  userId: string,
+  exclude: { users: Prisma.UserWhereInput; groups: Prisma.UserGroupWhereInput },
+) {
+  const query = term.trim();
+  if (!query) return { items: [] };
+  const memberGroupIds = await userGroupIds(userId);
+  const contains = escapeLike(query);
+  const [users, groups] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        ...activeUser,
+        ...exclude.users,
+        OR: [
+          { displayName: { contains, mode: "insensitive" } },
+          { email: { contains, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true, displayName: true },
+      orderBy: [{ displayName: "asc" }, { id: "asc" }],
+      take: 10,
+    }),
+    prisma.userGroup.findMany({
+      where: {
+        ...exclude.groups,
+        OR: [
+          { name: query },
+          {
+            id: { in: [...memberGroupIds] },
+            name: { contains, mode: "insensitive" },
+          },
+        ],
+      },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 10,
+    }),
+  ]);
+  return {
+    items: [
+      ...users.map(({ id, displayName }) => ({ userId: id, displayName })),
+      ...groups.map(({ id, name }) => ({ groupId: id, displayName: name })),
+    ],
+  };
 }
 
 export async function ownershipRoutes(app: FastifyInstance) {
@@ -334,46 +384,10 @@ export async function ownershipRoutes(app: FastifyInstance) {
           "Only document owners can look up users and groups",
           403,
         );
-      const query = request.query.q.trim();
-      if (!query) return { items: [] };
-      const memberGroupIds = await userGroupIds(user.userId);
-      const contains = escapeLike(query);
-      const [users, groups] = await Promise.all([
-        prisma.user.findMany({
-          where: {
-            ...activeUser,
-            documentOwnerships: { none: { documentId: document.id } },
-            OR: [
-              { displayName: { contains, mode: "insensitive" } },
-              { email: { contains, mode: "insensitive" } },
-            ],
-          },
-          select: { id: true, displayName: true },
-          orderBy: [{ displayName: "asc" }, { id: "asc" }],
-          take: 10,
-        }),
-        prisma.userGroup.findMany({
-          where: {
-            ownedDocuments: { none: { documentId: document.id } },
-            OR: [
-              { name: query },
-              {
-                id: { in: [...memberGroupIds] },
-                name: { contains, mode: "insensitive" },
-              },
-            ],
-          },
-          select: { id: true, name: true },
-          orderBy: [{ name: "asc" }, { id: "asc" }],
-          take: 10,
-        }),
-      ]);
-      return {
-        items: [
-          ...users.map(({ id, displayName }) => ({ userId: id, displayName })),
-          ...groups.map(({ id, name }) => ({ groupId: id, displayName: name })),
-        ],
-      };
+      return findOwnerCandidates(request.query.q, user.userId, {
+        users: { documentOwnerships: { none: { documentId: document.id } } },
+        groups: { ownedDocuments: { none: { documentId: document.id } } },
+      });
     },
   );
   app.get<{ Params: Static<typeof Params> }>(

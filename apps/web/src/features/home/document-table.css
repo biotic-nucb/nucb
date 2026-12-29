@@ -33,7 +33,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Keep Home's document columns aligned. Recently changed leaves this space empty. */
+/* Keep Home's document columns aligned. Search results leave this space empty. */
 .document-table thead th:nth-child(6) {
   width: 13.5rem;
 }
