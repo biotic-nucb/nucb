@@ -246,6 +246,15 @@ for (const view of ["main", "draft"] as const)
     page,
   }) => {
     const panel = await mock(page, false, view);
+    const details = panel.locator(":scope > details");
+    const summary = details.locator(":scope > summary");
+    await expect(summary).toHaveText("Comments 1 open");
+    await summary.press("Space");
+    await expect(details).toHaveJSProperty("open", false);
+    await expect(
+      panel.getByText("Inherited feedback", { exact: true }),
+    ).toBeHidden();
+
     const closedId = "00000000-0000-4000-8000-000000000003";
     await page.goto(`${page.url()}#comment-${closedId}`);
     const filter = panel.getByLabel("Include closed");
@@ -254,6 +263,8 @@ for (const view of ["main", "draft"] as const)
     });
     await expect(filter).toBeChecked();
     await expect(closedComment).toBeVisible();
+    await expect(details).toHaveJSProperty("open", true);
+    await expect(summary).toHaveText("Comments 1 open");
     await page.evaluate(() => {
       const scrollIntoView = Element.prototype.scrollIntoView;
       Element.prototype.scrollIntoView = function (...args) {
@@ -369,6 +380,19 @@ test("remembers work visibility across published, draft, and rendered views", as
   await expect(work).toHaveAttribute("aria-expanded", "true");
   await page.goto(`/documents/${docGuid}?view=published`);
   await expect(work).toHaveAttribute("aria-expanded", "true");
+
+  const publishedSummary = page
+    .getByRole("complementary", { name: "Document comments" })
+    .locator(":scope > details > summary");
+  const passage = page
+    .locator(".document-body")
+    .getByText("Sol was here 1", { exact: true });
+  await passage.click();
+  await expect(comment).toHaveClass(/focused/);
+  await publishedSummary.click();
+  await expect(comment).toBeHidden();
+  await passage.click();
+  await expect(comment).toBeVisible();
 });
 
 test("keeps feedback and source/preview controls usable on a narrow screen", async ({

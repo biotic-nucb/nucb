@@ -182,11 +182,11 @@ function ProposedChangesPanel({ documentId }: { documentId: string }) {
 
 function CommentsPanel({
   document,
-  focusedCommentId,
+  commentFocus,
   onFocusComment,
 }: {
   document: DocumentData;
-  focusedCommentId: string | null;
+  commentFocus: { id: string } | null;
   onFocusComment(commentId: string): void;
 }) {
   const queryClient = useQueryClient();
@@ -195,7 +195,9 @@ function CommentsPanel({
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
   const [includeClosed, setIncludeClosed] = useState(false);
-  const revealedCommentId = useRef<string | null>(null);
+  const details = useRef<HTMLDetailsElement>(null);
+  const revealedComment = useRef<typeof commentFocus>(null);
+  const focusedCommentId = commentFocus?.id ?? null;
   const comments = useQuery({
     queryKey: ["comments", document.id, includeClosed],
     queryFn: () =>
@@ -250,176 +252,180 @@ function CommentsPanel({
   const items = comments.data?.items ?? [];
   useEffect(() => {
     if (
-      !focusedCommentId ||
+      !commentFocus ||
       !comments.data ||
-      revealedCommentId.current === focusedCommentId
+      revealedComment.current === commentFocus
     )
       return;
     if (
-      !includeClosed &&
-      !comments.data.items.some((comment) => comment.id === focusedCommentId)
+      !comments.data.items.some((comment) => comment.id === commentFocus.id)
     ) {
-      setIncludeClosed(true);
+      if (!includeClosed) setIncludeClosed(true);
       return;
     }
-    const card = window.document.getElementById(`comment-${focusedCommentId}`);
+    if (details.current) details.current.open = true;
+    const card = window.document.getElementById(`comment-${commentFocus.id}`);
     if (card?.getClientRects().length) {
-      // Follow each linked comment once; later filtering and refreshes stay put.
-      revealedCommentId.current = focusedCommentId;
+      // Follow each focus request once; later filtering and refreshes stay put.
+      revealedComment.current = commentFocus;
       card.scrollIntoView({ block: "nearest" });
     }
-  }, [focusedCommentId, comments.data, includeClosed]);
+  }, [commentFocus, comments.data, includeClosed]);
   return (
     <aside className="comments-panel" aria-label="Document comments">
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Feedback</p>
-        </div>
-        <span className="comment-count">
-          {items.filter((c) => c.disposition === "open").length} open
-        </span>
-      </div>
-      <button
-        className="button secondary"
-        type="button"
-        onClick={() => {
-          setAnchor(null);
-          setComposing(true);
-        }}
-      >
-        Comment on page
-      </button>
-      <CommentSelectionButton
-        value={document.contentMyst}
-        revision={document.currentVersion}
-        onSelect={(selection) => {
-          setAnchor(selection);
-          setComposing(true);
-        }}
-      />
-      {composing ? (
-        <form
-          className="comment-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate();
+      <details ref={details} open>
+        <summary>
+          Comments{" "}
+          <span className="comment-count">
+            {items.filter((comment) => comment.disposition === "open").length}{" "}
+            open
+          </span>
+        </summary>
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() => {
+            setAnchor(null);
+            setComposing(true);
           }}
         >
-          <p className="comment-help">
-            {anchor
-              ? "Comment on the selected passage"
-              : "General page comment"}
-          </p>
-          <label>
-            <span>Your comment</span>
-            <textarea
-              required
-              minLength={1}
-              maxLength={10_000}
-              value={body}
-              onChange={(e) => setBody(e.currentTarget.value)}
-              rows={4}
-            />
-          </label>
-          <div>
-            <button disabled={create.isPending}>
-              {create.isPending ? "Adding…" : "Add comment"}
-            </button>
-            <button
-              className="button secondary"
-              type="button"
-              onClick={() => {
-                setAnchor(null);
-                setComposing(false);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : (
-        <p className="comment-help">
-          Comment on the page, or select text in the preview to comment on a
-          passage.
-        </p>
-      )}
-      {create.isError ? <ErrorNotice error={create.error} /> : null}
-      <label className="comment-filter">
-        <input
-          type="checkbox"
-          checked={includeClosed}
-          onChange={(e) => {
-            revealedCommentId.current = focusedCommentId;
-            setIncludeClosed(e.currentTarget.checked);
+          Comment on page
+        </button>
+        <CommentSelectionButton
+          value={document.contentMyst}
+          revision={document.currentVersion}
+          onSelect={(selection) => {
+            setAnchor(selection);
+            setComposing(true);
           }}
         />
-        <span>Include closed</span>
-      </label>
-      {comments.isError ? <ErrorNotice error={comments.error} /> : null}
-      {items.length ? (
-        <ol className="record-list comment-list">
-          {items.map((comment) => (
-            <CommentCard
-              key={comment.id}
-              id={comment.id}
-              quote={comment.safeExcerpt}
-              body={comment.body}
-              author={comment.author}
-              feedback={Boolean(
-                user &&
-                document.canEditDirectly &&
-                comment.authorId !== user.id &&
-                comment.disposition === "open",
-              )}
-              agentName={comment.agentName}
-              createdAt={comment.createdAt}
-              density="compact"
-              disposition={comment.disposition}
-              closureReason={comment.closureReason}
-              anchorHealth={comment.anchorHealth}
-              anchorFailureCode={comment.anchorFailureCode}
-              focused={focusedCommentId === comment.id}
-              onFocusAnchor={() => onFocusComment(comment.id)}
-              actions={
-                <>
-                  {comment.disposition === "open" &&
-                  (document.canEditDirectly ||
-                    comment.authorId === user?.id) ? (
-                    <button
-                      className="text-button record-action"
-                      onClick={() => state.mutate({ comment, action: "close" })}
-                    >
-                      <RecordActionIcon name="close" />
-                      Close
-                    </button>
-                  ) : null}
-                  {comment.disposition === "open" &&
-                  comment.authorId === user?.id ? (
-                    <CommentBodyEditor
-                      url={`/documents/${document.id}/comments/${comment.id}`}
-                      body={comment.body}
-                      rowVersion={comment.rowVersion}
-                      onSaved={() =>
-                        queryClient.invalidateQueries({
-                          queryKey: ["comments", document.id],
-                        })
-                      }
-                    />
-                  ) : null}
-                </>
-              }
-            />
-          ))}
-        </ol>
-      ) : null}
-      {items.filter(
-        (c) => c.anchorHealth === "orphaned" || c.anchorHealth === "ambiguous",
-      ).length ? (
-        <p className="unanchored-label">
-          Unanchored comments are listed above and retain their original
-          selected quote.
-        </p>
-      ) : null}
+        {composing ? (
+          <form
+            className="comment-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate();
+            }}
+          >
+            <p className="comment-help">
+              {anchor
+                ? "Comment on the selected passage"
+                : "General page comment"}
+            </p>
+            <label>
+              <span>Your comment</span>
+              <textarea
+                required
+                minLength={1}
+                maxLength={10_000}
+                value={body}
+                onChange={(e) => setBody(e.currentTarget.value)}
+                rows={4}
+              />
+            </label>
+            <div>
+              <button disabled={create.isPending}>
+                {create.isPending ? "Adding…" : "Add comment"}
+              </button>
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => {
+                  setAnchor(null);
+                  setComposing(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="comment-help">
+            Comment on the page, or select text in the preview to comment on a
+            passage.
+          </p>
+        )}
+        {create.isError ? <ErrorNotice error={create.error} /> : null}
+        <label className="comment-filter">
+          <input
+            type="checkbox"
+            checked={includeClosed}
+            onChange={(e) => {
+              revealedComment.current = commentFocus;
+              setIncludeClosed(e.currentTarget.checked);
+            }}
+          />
+          <span>Include closed</span>
+        </label>
+        {comments.isError ? <ErrorNotice error={comments.error} /> : null}
+        {items.length ? (
+          <ol className="record-list comment-list">
+            {items.map((comment) => (
+              <CommentCard
+                key={comment.id}
+                id={comment.id}
+                quote={comment.safeExcerpt}
+                body={comment.body}
+                author={comment.author}
+                feedback={Boolean(
+                  user &&
+                  document.canEditDirectly &&
+                  comment.authorId !== user.id &&
+                  comment.disposition === "open",
+                )}
+                agentName={comment.agentName}
+                createdAt={comment.createdAt}
+                density="compact"
+                disposition={comment.disposition}
+                closureReason={comment.closureReason}
+                anchorHealth={comment.anchorHealth}
+                anchorFailureCode={comment.anchorFailureCode}
+                focused={focusedCommentId === comment.id}
+                onFocusAnchor={() => onFocusComment(comment.id)}
+                actions={
+                  <>
+                    {comment.disposition === "open" &&
+                    (document.canEditDirectly ||
+                      comment.authorId === user?.id) ? (
+                      <button
+                        className="text-button record-action"
+                        onClick={() =>
+                          state.mutate({ comment, action: "close" })
+                        }
+                      >
+                        <RecordActionIcon name="close" />
+                        Close
+                      </button>
+                    ) : null}
+                    {comment.disposition === "open" &&
+                    comment.authorId === user?.id ? (
+                      <CommentBodyEditor
+                        url={`/documents/${document.id}/comments/${comment.id}`}
+                        body={comment.body}
+                        rowVersion={comment.rowVersion}
+                        onSaved={() =>
+                          queryClient.invalidateQueries({
+                            queryKey: ["comments", document.id],
+                          })
+                        }
+                      />
+                    ) : null}
+                  </>
+                }
+              />
+            ))}
+          </ol>
+        ) : null}
+        {items.filter(
+          (c) =>
+            c.anchorHealth === "orphaned" || c.anchorHealth === "ambiguous",
+        ).length ? (
+          <p className="unanchored-label">
+            Unanchored comments are listed above and retain their original
+            selected quote.
+          </p>
+        ) : null}
+      </details>
     </aside>
   );
 }
@@ -823,7 +829,7 @@ export function DocumentView() {
           feedback={
             <CommentsPanel
               document={document.data}
-              focusedCommentId={work.focusedCommentId}
+              commentFocus={work.commentFocus}
               onFocusComment={work.focusComment}
             />
           }

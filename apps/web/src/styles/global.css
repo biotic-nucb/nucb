@@ -485,14 +485,6 @@ button.problem-report-link {
   text-decoration: none;
 }
 
-.comments-panel h2 {
-  font-size: 1rem;
-}
-.comments-panel .section-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
 .comment-count,
 .comment-help,
 .unanchored-label {
@@ -2792,11 +2784,11 @@ button:disabled,
 }
 .ownership-panel summary,
 .document-draft-details > summary,
-.preview-comments > details > summary {
+.comments-panel > details > summary {
   cursor: pointer;
   font-weight: 600;
 }
-.preview-comments > details > summary .comment-count {
+.comments-panel > details > summary .comment-count {
   float: right;
   font-weight: 400;
 }
