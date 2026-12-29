@@ -1,0 +1,109 @@
+.record-table-frame {
+  margin-bottom: 0.8rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--surface);
+}
+
+.record-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.record-table :is(th, td) {
+  box-sizing: border-box;
+  height: 2.65rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.record-table thead th {
+  height: 2.3rem;
+  color: var(--muted);
+  background: var(--surface-soft);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.record-table thead th:has(> .record-table-sort) {
+  padding: 0;
+}
+
+.record-table-sort {
+  display: block;
+  width: 100%;
+  min-height: 2.3rem;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: inherit;
+  white-space: nowrap;
+}
+
+.record-table-sort:is(:hover, :focus-visible),
+.record-table th[aria-sort] .record-table-sort {
+  color: var(--ink);
+  background: var(--brand-soft);
+}
+
+.record-table-sort:focus-visible {
+  outline-offset: -2px;
+}
+
+.record-table-sort svg {
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-inline-start: 0.3rem;
+  vertical-align: -0.05rem;
+  opacity: 0.65;
+}
+
+.record-table th[aria-sort] svg {
+  opacity: 1;
+}
+
+.record-table thead th:first-child {
+  border-top-left-radius: 0.4rem;
+}
+
+.record-table thead th:last-child {
+  border-top-right-radius: 0.4rem;
+}
+
+.record-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.record-table td {
+  color: var(--muted);
+}
+
+.record-table-row {
+  background: var(--surface);
+}
+
+.record-table-row[data-clickable] {
+  cursor: pointer;
+}
+
+.record-table-row[data-clickable]:is(:hover, :focus-within) {
+  background: var(--brand-soft);
+}
+
+.record-table-title a {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.record-table-title a:is(:hover, :focus-visible) {
+  color: var(--brand-dark);
+  text-decoration: underline;
+}

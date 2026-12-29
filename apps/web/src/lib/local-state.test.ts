@@ -41,11 +41,10 @@ describe("local state", () => {
     expect(readLocalState()).toEqual({ version: 1 });
   });
 
-  it("preserves document collection and independent AI workflow choices", () => {
+  it("preserves document collection and the MCP workflow preference", () => {
     setLocalState("documentLibrary", { activeSection: "protocol" });
     setLocalState("aiAgentWorkflow", {
       mcpExpanded: false,
-      manualExpanded: true,
     });
     setLocalState("documentLibrary", { activeSection: "definition" });
 
@@ -54,7 +53,6 @@ describe("local state", () => {
       documentLibrary: { activeSection: "definition" },
       aiAgentWorkflow: {
         mcpExpanded: false,
-        manualExpanded: true,
       },
     });
   });

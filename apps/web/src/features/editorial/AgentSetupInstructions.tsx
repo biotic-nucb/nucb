@@ -2,13 +2,9 @@ import { DocumentBackNavigation } from "../../components/DocumentNavigation.js";
 import { useState } from "react";
 import { readLocalState, setLocalState } from "../../lib/local-state.js";
 import { useMutation } from "@tanstack/react-query";
-import {
-  AVAILABLE_DOCUMENT_TYPES,
-  manualAiContextPrompt,
-} from "@nucb/contracts";
+import { AVAILABLE_DOCUMENT_TYPES } from "@nucb/contracts";
 import { Link } from "react-router-dom";
 import { mcpUrl } from "../../lib/api.js";
-import { AiContextActions } from "./AiContextActions.js";
 import { downloadNucleusBPlugin } from "./openai-plugin.js";
 
 type AgentSetupInstructionsProps = {
@@ -17,7 +13,7 @@ type AgentSetupInstructionsProps = {
   document?: { id: string; title: string };
 };
 
-type AgentWorkflowSectionsProps = {
+type AgentMcpWorkflowProps = {
   mcpUrl: string;
   draftId?: string;
 };
@@ -62,20 +58,18 @@ export function suggestedPromptFor(
   return `Start NucleusB Draft using MCP service ${mcpServiceName(mcpUrl)} for ${draftId}. Please read the shared authoring guidelines and associated style guide, then [YOUR INSTRUCTIONS HERE]`;
 }
 
-export function manualSyncPromptFor(draftId: string) {
-  return manualAiContextPrompt(draftId);
-}
-
 export function SuggestedAgentPrompt({
   prompt,
   mode,
+  heading: Heading = "h3",
 }: {
   prompt: string;
   mode: string;
+  heading?: "h2" | "h3";
 }) {
   return (
     <div className="agent-workflow-prompt">
-      <h3>Suggested prompt</h3>
+      <Heading>Suggested prompt</Heading>
       <div className="copy-row">
         <code>{prompt}</code>
         <button
@@ -91,113 +85,43 @@ export function SuggestedAgentPrompt({
   );
 }
 
-const defaultWorkflowState = {
-  mcpExpanded: true,
-  manualExpanded: false,
-};
-
-export function AgentWorkflowSections({
-  mcpUrl,
-  draftId,
-}: AgentWorkflowSectionsProps) {
-  const [expanded, setExpanded] = useState(() => {
-    if (!draftId) return defaultWorkflowState;
-    const saved = readLocalState().aiAgentWorkflow ?? defaultWorkflowState;
-    // Older preferences allowed both workflows to be open. Prefer manual sync
-    // when restoring that state, since it was explicitly expanded by the user.
-    return {
-      mcpExpanded: saved.mcpExpanded && !saved.manualExpanded,
-      manualExpanded: saved.manualExpanded,
-    };
-  });
-  const rememberExpanded = (key: keyof typeof expanded, open: boolean) => {
-    if (expanded[key] === open) return;
-    const next = {
-      ...expanded,
-      [key]: open,
-    };
-    if (open && key === "mcpExpanded") next.manualExpanded = false;
-    if (open && key === "manualExpanded") next.mcpExpanded = false;
-    setExpanded(next);
-    setLocalState("aiAgentWorkflow", next);
-  };
+export function AgentMcpWorkflow({ mcpUrl, draftId }: AgentMcpWorkflowProps) {
+  const [expanded, setExpanded] = useState(
+    () => !draftId || readLocalState().aiAgentWorkflow?.mcpExpanded !== false,
+  );
   return (
-    <>
-      <details
-        className="card agent-workflow agent-setup-help"
-        open={expanded.mcpExpanded}
-        onToggle={(event) =>
-          rememberExpanded("mcpExpanded", event.currentTarget.open)
-        }
-      >
-        <summary>
-          <div>
-            <h2>Use automated AI agent communication (MCP)</h2>
-            <p>
-              Your agent connects to NucleusB to read and submit draft changes.
-            </p>
-          </div>
-        </summary>
-        <div className="agent-workflow-content">
-          <Link to="/agent-setup">
-            Help setting up your AI agent connection
-          </Link>
-          <SuggestedAgentPrompt
-            prompt={suggestedPromptFor(draftId, mcpUrl)}
-            mode="MCP"
-          />
-          <p className="comment-help">
-            Authentication happens between your MCP host and NucleusB. Never
-            paste a password or bearer token into a model prompt.
+    <details
+      className="card agent-workflow agent-setup-help"
+      open={expanded}
+      onToggle={(event) => {
+        const open = event.currentTarget.open;
+        if (open === expanded) return;
+        setExpanded(open);
+        setLocalState("aiAgentWorkflow", { mcpExpanded: open });
+      }}
+    >
+      <summary>
+        <div>
+          <h2>Use automated AI agent communication (MCP)</h2>
+          <p>
+            Your agent connects to NucleusB to read and submit draft changes.
           </p>
         </div>
-      </details>
-      {draftId ? (
-        <details
-          className="card agent-workflow agent-setup-help"
-          open={expanded.manualExpanded}
-          onToggle={(event) =>
-            rememberExpanded("manualExpanded", event.currentTarget.open)
-          }
-        >
-          <summary>
-            <div>
-              <h2>Use manual agent file sync</h2>
-              <p>
-                Exchange draft files when your agent cannot use the MCP server.
-              </p>
-            </div>
-          </summary>
-          <div className="agent-workflow-content">
-            <ol className="agent-workflow-steps">
-              <li>
-                Download the AI context ZIP and give it to your agent with the
-                prompt below.
-              </li>
-              <li>
-                Ask your agent to return the edited Markdown and any referenced
-                assets.
-              </li>
-              <li>
-                Upload those files or a ZIP, then open the draft preview to
-                review the changes.
-              </li>
-            </ol>
-            <div className="form-actions">
-              <AiContextActions key={draftId} draftId={draftId} />
-            </div>
-            <SuggestedAgentPrompt
-              prompt={manualSyncPromptFor(draftId)}
-              mode="manual file sync"
-            />
-            <p className="comment-help">
-              For another round of edits, download the latest draft context
-              again. Uploads prepare changes for your review.
-            </p>
-          </div>
-        </details>
-      ) : null}
-    </>
+      </summary>
+      <div className="agent-workflow-content">
+        <Link to="/agent-setup">
+          Help setting up your AI agent connection
+        </Link>
+        <SuggestedAgentPrompt
+          prompt={suggestedPromptFor(draftId, mcpUrl)}
+          mode="MCP"
+        />
+        <p className="comment-help">
+          Authentication happens between your MCP host and NucleusB. Never
+          paste a password or bearer token into a model prompt.
+        </p>
+      </div>
+    </details>
   );
 }
 

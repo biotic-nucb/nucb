@@ -358,36 +358,25 @@ test("cancels review by keyboard without publishing", async ({ page }) => {
 });
 
 for (const failSave of [false, true]) {
-  test(`protects dirty editor work before revert${failSave ? " when saving fails" : ""}`, async ({
+  test(`protects dirty editor work before opening history${failSave ? " when saving fails" : ""}`, async ({
     page,
   }) => {
     await setup(page);
     const state = await mockWorkingDraft(page, {
       documentId: id,
       content: changed,
+      fallback: true,
     });
     state.failSave = failSave;
-    await page.route(`**/api/v1/documents/${id}/revisions`, (route) =>
-      route.fulfill({
-        json: {
-          items: [
-            {
-              revision: 1,
-              createdAt: "2026-10-20T12:00:00Z",
-              createdBy: "Jane",
-            },
-          ],
-        },
-      }),
-    );
     await page.goto(`/documents/${id}/edit`);
     await page
       .getByLabel("MyST source")
       .fill("# Changed\n\nPrivate unfinished work.\n");
-    await page
-      .getByText("Revert to an earlier revision", { exact: true })
-      .click();
-    await page.getByRole("link", { name: "Revert", exact: true }).click();
+    await expect(
+      page.getByText("Revert to an earlier revision", { exact: true }),
+    ).toHaveCount(0);
+    const history = page.getByRole("link", { name: "History", exact: true });
+    await history.click();
     const dialog = page.getByRole("dialog", {
       name: "Keep your unsaved changes?",
     });
@@ -396,7 +385,7 @@ for (const failSave of [false, true]) {
     await expect(page.getByLabel("MyST source")).toContainText(
       "Private unfinished work.",
     );
-    await page.getByRole("link", { name: "Revert", exact: true }).click();
+    await history.click();
     await dialog
       .getByRole("button", { name: "Save draft and continue" })
       .click();
@@ -410,6 +399,10 @@ for (const failSave of [false, true]) {
       );
       expect(state.saves).toHaveLength(0);
     } else {
+      await expect(page).toHaveURL(`/documents/${id}/history`);
+      await page
+        .getByRole("link", { name: "Revert to this version (revision 1)" })
+        .click();
       await expect(page).toHaveURL(`/documents/${id}/revisions/1/revert`);
       expect(state.saves).toEqual([
         { contentMyst: "# Changed\n\nPrivate unfinished work.\n", revision: 1 },

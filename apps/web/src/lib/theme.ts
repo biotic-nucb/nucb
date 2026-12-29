@@ -14,8 +14,18 @@ function applyTheme(darkMode: boolean) {
   window.dispatchEvent(new Event(themeChange));
 }
 
-export function initializeTheme() {
+function applyStoredTheme() {
   applyTheme(readLocalState().appearance?.darkMode ?? false);
+}
+
+function syncThemeFromStorage(event: StorageEvent) {
+  if (event.key === LOCAL_STATE_STORAGE_KEY || event.key === null)
+    applyStoredTheme();
+}
+
+export function initializeTheme() {
+  applyStoredTheme();
+  window.addEventListener("storage", syncThemeFromStorage);
 }
 
 export function setDarkMode(darkMode: boolean) {
@@ -24,16 +34,8 @@ export function setDarkMode(darkMode: boolean) {
 }
 
 function subscribe(listener: () => void) {
-  const storage = (event: StorageEvent) => {
-    if (event.key === LOCAL_STATE_STORAGE_KEY || event.key === null)
-      initializeTheme();
-  };
   window.addEventListener(themeChange, listener);
-  window.addEventListener("storage", storage);
-  return () => {
-    window.removeEventListener(themeChange, listener);
-    window.removeEventListener("storage", storage);
-  };
+  return () => window.removeEventListener(themeChange, listener);
 }
 
 export function useDarkMode() {

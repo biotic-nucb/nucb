@@ -290,9 +290,10 @@ test("folds work in the editor without losing edits or an unsent comment", async
   page,
 }, testInfo) => {
   const panel = await mock(page);
-  const work = page.getByRole("button", { name: /^Work\b/ });
+  const work = page.getByRole("button", { name: /^(Hide|Show) work sidebar$/ });
   await expect(work).toHaveAttribute("aria-expanded", "true");
-  await expect(work).toHaveAccessibleName("Work 1 open feedback thread");
+  await expect(work).toHaveText(">>");
+  await expect(work).toHaveAccessibleDescription("1 open feedback thread");
   await expect(
     page.getByRole("heading", { name: "Work", exact: true }),
   ).toHaveCount(0);
@@ -303,6 +304,15 @@ test("folds work in the editor without losing edits or an unsent comment", async
     .getByRole("button", { name: "Comment on page", exact: true })
     .click();
   await panel.getByLabel("Your comment").fill("Unsent feedback");
+  const details = panel.locator(":scope > details");
+  const summary = details.locator(":scope > summary");
+  await expect(summary).toHaveText("Comments 1 open");
+  await expect(panel.getByText("Feedback", { exact: true })).toHaveCount(0);
+  await summary.press("Space");
+  await expect(details).toHaveJSProperty("open", false);
+  await expect(panel.getByLabel("Your comment")).toBeHidden();
+  await summary.press("Enter");
+  await expect(panel.getByLabel("Your comment")).toHaveValue("Unsent feedback");
   const before = await page.locator(".draft-preview-document").boundingBox();
   await work.click();
   await expect(panel).toBeHidden();
@@ -326,7 +336,7 @@ test("remembers work visibility across published, draft, and rendered views", as
   page,
 }) => {
   await mock(page, false, "main", "Sol was here 1");
-  const work = page.getByRole("button", { name: /^Work\b/ });
+  const work = page.getByRole("button", { name: /^(Hide|Show) work sidebar$/ });
   await work.click();
   await expect(work).toHaveAttribute("aria-expanded", "false");
   await page.goto(`/editorial-drafts/${draftId}/preview`);
@@ -342,7 +352,19 @@ test("remembers work visibility across published, draft, and rendered views", as
     .getByText("Sol was here 1", { exact: true })
     .click();
   await expect(work).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator(`#comment-${inheritedId}`)).toHaveClass(/focused/);
+  const comment = page.locator(`#comment-${inheritedId}`);
+  await expect(comment).toHaveClass(/focused/);
+  await expect(comment).toBeVisible();
+  const summary = page
+    .getByRole("complementary", { name: "Preview feedback" })
+    .locator(":scope > details > summary");
+  await summary.click();
+  await expect(comment).toBeHidden();
+  await page
+    .locator(".draft-preview-document")
+    .getByText("Sol was here 1", { exact: true })
+    .click();
+  await expect(comment).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await expect(work).toHaveAttribute("aria-expanded", "true");
   await page.goto(`/documents/${docGuid}?view=published`);
@@ -354,10 +376,11 @@ test("keeps feedback and source/preview controls usable on a narrow screen", asy
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const panel = await mock(page);
-  const work = page.getByRole("button", { name: /^Work\b/ });
+  const work = page.getByRole("button", { name: /^(Hide|Show) work sidebar$/ });
   await expect(
-    panel.getByText("Inherited feedback", { exact: true }),
+    panel.getByRole("listitem").filter({ hasText: "Inherited feedback" }),
   ).toBeVisible();
+  await expect(panel.getByRole("table")).toHaveCount(0);
   const layout = page.getByRole("group", { name: "Editor layout" });
   await expect(layout).toBeVisible();
   await work.click();
@@ -374,7 +397,7 @@ test("keeps feedback and source/preview controls usable on a narrow screen", asy
   await expect(work).toBeInViewport();
   await work.click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByText("Feedback", { exact: true })).toBeInViewport();
+  await expect(panel.locator(":scope > details > summary")).toBeInViewport();
   await page.screenshot({
     path: testInfo.outputPath("mobile-work-sidebar.png"),
   });
@@ -409,6 +432,7 @@ test("separates the anchor, comment, and author in published comments", async ({
   page,
 }, testInfo) => {
   const panel = await mock(page, false, "main");
+  await expect(panel.getByRole("table")).toHaveCount(0);
   const card = panel.getByRole("listitem").first();
   await expect(card.locator("blockquote")).toHaveText(quote);
   await expect(card.locator("blockquote")).toHaveCSS(
@@ -424,11 +448,6 @@ test("separates the anchor, comment, and author in published comments", async ({
     header.getByRole("button", { name: "Edit", exact: true }),
   ).toBeVisible();
   await expect(header.getByLabel("Comment author: demoauthor")).toBeVisible();
-  await expect(card).toHaveCSS("background-color", "rgb(255, 251, 237)");
-  const actions = await header.locator(".comment-actions").boundingBox();
-  const author = await header.locator(".comment-attribution").boundingBox();
-  expect(author!.x + author!.width).toBeLessThanOrEqual(actions!.x);
-  expect(Math.abs(actions!.y - author!.y)).toBeLessThan(8);
   await card.screenshot({
     path: testInfo.outputPath("published-comment-card.png"),
   });

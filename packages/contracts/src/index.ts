@@ -2,6 +2,40 @@ import { Type, type Static } from "@sinclair/typebox";
 export { manualAiContextPrompt } from "./ai-context.js";
 
 export const Id = Type.String({ format: "uuid" });
+export const EmailPreferences = Type.Object({
+  email: Type.String(),
+  enabled: Type.Boolean(),
+});
+export type EmailPreferencesData = Static<typeof EmailPreferences>;
+
+export const USER_GROUP_DAILY_LIMIT = 3;
+export const USER_GROUP_NAME_MAX_LENGTH = 100;
+export const UserGroupSummary = Type.Object({
+  id: Id,
+  name: Type.String(),
+});
+export const UserGroupDetails = Type.Intersect([
+  UserGroupSummary,
+  Type.Object({
+    creatorId: Type.Union([Id, Type.Null()]),
+    canManage: Type.Boolean(),
+    users: Type.Array(
+      Type.Object({
+        id: Id,
+        displayName: Type.String(),
+        emailVerified: Type.Boolean(),
+        canResendInvite: Type.Boolean(),
+        inviteSentAt: Type.Union([
+          Type.String({ format: "date-time" }),
+          Type.Null(),
+        ]),
+      }),
+    ),
+    children: Type.Array(UserGroupSummary),
+  }),
+]);
+export type UserGroupSummaryData = Static<typeof UserGroupSummary>;
+export type UserGroupDetailsData = Static<typeof UserGroupDetails>;
 const OPAQUE_GUID_PATTERN =
   "^[ABCDEFGHJKMNPQRSTUVWXYZ][ABCDEFGHJKMNPQRSTUVWXYZ123456789]{9}$";
 export const OpaqueGuid = Type.String({
@@ -221,37 +255,48 @@ export const DOCUMENT_TYPE_LABELS = {
 export const DocumentOwner = Type.Object({
   userId: Type.String({ format: "uuid" }),
   displayName: Type.String(),
+  pending: Type.Optional(Type.Literal(true)),
 });
-export const OwnershipInvitation = Type.Object({
-  id: Type.String({ format: "uuid" }),
-  documentId: DocumentId,
-  documentTitle: Type.String(),
-  inviter: DocumentOwner,
-  invitee: DocumentOwner,
-  createdAt: Type.String({ format: "date-time" }),
-  acceptedAt: Type.Union([Type.String({ format: "date-time" }), Type.Null()]),
+export const DocumentGroupOwner = Type.Object({
+  groupId: Id,
+  displayName: Type.String(),
 });
-// Exactly one selector; keep email clients compatible while the picker uses user IDs.
-export const InviteDocumentOwner = Type.Object(
-  {
-    userId: Type.Optional(Type.String({ format: "uuid" })),
-    email: Type.Optional(Type.String({ format: "email", maxLength: 254 })),
-  },
-  { additionalProperties: false, minProperties: 1, maxProperties: 1 },
-);
+export const DocumentOwnerCandidate = Type.Union([
+  DocumentOwner,
+  DocumentGroupOwner,
+]);
+const DocumentOwners = Type.Array(DocumentOwnerCandidate);
+export type DocumentOwnerCandidateData = Static<typeof DocumentOwnerCandidate>;
+const OwnerIdentifier = Type.String({ minLength: 1, maxLength: 254 });
+export const AddDocumentOwner = Type.Union([
+  Type.Object({ identifier: OwnerIdentifier }, { additionalProperties: false }),
+  Type.Object({ userId: Id }, { additionalProperties: false }),
+  Type.Object({ groupId: Id }, { additionalProperties: false }),
+]);
+export const AddedDocumentOwner = Type.Union([
+  Type.Object({ kind: Type.Literal("group"), owner: DocumentGroupOwner }),
+  Type.Object({
+    kind: Type.Literal("user"),
+    owner: DocumentOwner,
+  }),
+]);
+export type AddDocumentOwnerData = Static<typeof AddDocumentOwner>;
+export type AddedDocumentOwnerData = Static<typeof AddedDocumentOwner>;
+export const DocumentAccessList = Type.Object({
+  items: Type.Array(DocumentOwner),
+});
+export type DocumentAccessListData = Static<typeof DocumentAccessList>;
 export const DocumentOwnership = Type.Object({
-  owners: Type.Array(DocumentOwner),
-  invitations: Type.Array(OwnershipInvitation),
+  owners: DocumentOwners,
 });
 export type DocumentOwnershipData = Static<typeof DocumentOwnership>;
-export type OwnershipInvitationData = Static<typeof OwnershipInvitation>;
 
 export const DocumentSummary = Type.Object({
   id: DocumentId,
   slug: Type.String(),
   title: Type.String(),
   owner: Type.String(),
-  owners: Type.Array(DocumentOwner),
+  owners: DocumentOwners,
   documentType: DocumentType,
   currentVersion: Type.Integer(),
   updatedAt: Type.String({ format: "date-time" }),
@@ -892,5 +937,6 @@ export type {
   SummaryPage,
   WorkSummary,
   PublicationSummary,
+  DocumentPublicationDetails,
   DiscussionSummary,
 } from "./home.js";

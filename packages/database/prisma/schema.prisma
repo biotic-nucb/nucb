@@ -62,10 +62,30 @@ model User {
   problemReports           ProblemReport[]
   documentOwnerships       DocumentOwner[]               @relation("document_owner")
   grantedOwnerships        DocumentOwner[]               @relation("ownership_grantor")
+  grantedGroupOwnerships   DocumentGroupOwner[]
   sentOwnershipInvitations DocumentOwnershipInvitation[] @relation("ownership_inviter")
   ownershipInvitations     DocumentOwnershipInvitation[] @relation("ownership_invitee")
+  groups                   UserGroup[]                   @relation("UserGroupMembers")
+  createdGroups            UserGroup[]                   @relation("UserGroupCreator")
+  invitation               UserInvitation?
 
   @@map("users")
+}
+
+model UserGroup {
+  id             String               @id @default(uuid()) @db.Uuid
+  name           String               @unique
+  creatorId      String?              @map("creator_id") @db.Uuid
+  creator        User?                @relation("UserGroupCreator", fields: [creatorId], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
+  users          User[]               @relation("UserGroupMembers")
+  children       UserGroup[]          @relation("UserGroupNesting")
+  parents        UserGroup[]          @relation("UserGroupNesting")
+  ownedDocuments DocumentGroupOwner[]
+
+  @@index([creatorId, createdAt])
+  @@map("user_groups")
 }
 
 model ProblemReport {
@@ -78,6 +98,26 @@ model ProblemReport {
   @@index([reporterId])
   @@index([createdAt])
   @@map("problem_reports")
+}
+
+model EmailDeliveryPreference {
+  emailKey         String    @id @map("email_key") @db.Char(64)
+  unsubscribeToken String    @unique @default(uuid()) @map("unsubscribe_token") @db.Uuid
+  unsubscribedAt   DateTime? @map("unsubscribed_at")
+
+  @@map("email_delivery_preferences")
+}
+
+model UserInvitation {
+  userId     String    @id @map("user_id") @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at")
+  sendingAt  DateTime? @map("sending_at")
+  sentAt     DateTime? @map("sent_at")
+  acceptedAt DateTime? @map("accepted_at")
+
+  @@map("user_invitations")
 }
 
 model WebSession {
@@ -145,6 +185,7 @@ model Document {
   assetReferences       AssetReference[]
   savedEdits            DocumentSavedEdit[]
   owners                DocumentOwner[]
+  groupOwners           DocumentGroupOwner[]
   ownershipInvitations  DocumentOwnershipInvitation[]
   workingDrafts         DocumentWorkingDraft[]
 
@@ -166,20 +207,56 @@ model DocumentOwner {
   @@map("document_owners")
 }
 
-model DocumentOwnershipInvitation {
-  id         String    @id @default(uuid()) @db.Uuid
+model DocumentGroupOwner {
   documentId String    @map("document_id") @db.VarChar(14)
-  inviteeId  String    @map("invitee_id") @db.Uuid
-  invitedBy  String    @map("invited_by") @db.Uuid
-  createdAt  DateTime  @default(now()) @map("created_at")
-  acceptedAt DateTime? @map("accepted_at")
+  groupId    String    @map("group_id") @db.Uuid
+  addedBy    String    @map("added_by") @db.Uuid
+  addedAt    DateTime  @default(now()) @map("added_at")
   document   Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  invitee    User      @relation("ownership_invitee", fields: [inviteeId], references: [id])
-  inviter    User      @relation("ownership_inviter", fields: [invitedBy], references: [id])
+  group      UserGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  grantor    User      @relation(fields: [addedBy], references: [id])
+
+  @@id([documentId, groupId])
+  @@index([groupId, documentId])
+  @@map("document_group_owners")
+}
+
+model DocumentOwnershipInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  documentId  String    @map("document_id") @db.VarChar(14)
+  inviteeId   String    @map("invitee_id") @db.Uuid
+  invitedBy   String    @map("invited_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  convertedAt DateTime? @map("converted_at")
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  invitee     User      @relation("ownership_invitee", fields: [inviteeId], references: [id])
+  inviter     User      @relation("ownership_inviter", fields: [invitedBy], references: [id])
 
   @@unique([documentId, inviteeId])
   @@index([inviteeId, acceptedAt])
   @@map("document_ownership_invitations")
+}
+
+enum AccessChangeKind {
+  group_added
+  group_removed
+  document_added
+  document_removed
+}
+
+model AccessChangeEmail {
+  id            BigInt           @id @default(autoincrement())
+  recipient     String           @db.VarChar(254)
+  kind          AccessChangeKind
+  resourceId    String           @map("resource_id")
+  resourceName  String           @map("resource_name")
+  attempts      Int              @default(0)
+  nextAttemptAt DateTime         @default(now()) @map("next_attempt_at")
+
+  @@index([nextAttemptAt, id])
+  @@index([recipient, resourceId, id])
+  @@map("access_change_emails")
 }
 
 // Keep the exact membership of one-off ownership migrations so a later

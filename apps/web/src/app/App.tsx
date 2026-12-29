@@ -5,8 +5,11 @@ import {
 import { isWorkspaceSurface } from "../lib/workspace.js";
 import { WorkspaceEntry } from "../features/editorial/WorkspaceEntry.js";
 import { ViewersPage } from "../features/viewers/pages.js";
-import { HomePage, WorkPage, DocumentList } from "../features/home/pages.js";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { HomePage, DocumentList } from "../features/home/pages.js";
+import { UnsubscribePage } from "../features/auth/email-preferences.js";
+import { GroupPage } from "../features/groups/pages.js";
+import { SettingsPage } from "../features/settings/SettingsPage.js";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import {
   ChangeProposalReview,
   DocumentEdit,
@@ -23,10 +26,12 @@ import {
   EditorialDraftLandingPage,
   EditorialDraftPreviewPage,
   FakeEmailPage,
+  ManualAgentSyncPage,
 } from "../features/editorial/pages.js";
 import { ManualAgentSetupPage } from "../features/editorial/AgentSetupInstructions.js";
 import { AuthProvider, useAuth } from "../features/auth/AuthContext.js";
 import {
+  AcceptInvitationPage,
   ForgotPasswordPage,
   LoginPage,
   RequireAccount,
@@ -36,7 +41,7 @@ import {
 } from "../features/auth/pages.js";
 import { PrivacyPage, TermsPage } from "../features/legal/pages.js";
 import { AgentPolicyPage } from "../features/legal/AgentPolicyPage.js";
-import { SettingsMenu } from "../components/SettingsMenu.js";
+import { SettingsLink } from "../features/settings/SettingsLink.js";
 import { ProblemReport } from "../features/problems/ProblemReport.js";
 import { lazy, Suspense } from "react";
 
@@ -85,7 +90,7 @@ function Application() {
             <div className="account-summary">
               <ProblemReport key={user.id} />
               <span>{user.displayName}</span>
-              <SettingsMenu />
+              <SettingsLink />
               <button
                 className="button secondary compact"
                 onClick={() => void logout()}
@@ -103,6 +108,20 @@ function Application() {
       <Routes key={user?.id ?? "signed-out"}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+        <Route path="/unsubscribe" element={<UnsubscribePage />} />
+        <Route
+          path="/settings"
+          element={
+            <RequireAccount allowUnverified>
+              <SettingsPage />
+            </RequireAccount>
+          }
+        />
+        <Route
+          path="/manage-emails"
+          element={<Navigate to="/settings#emails" replace />}
+        />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -118,11 +137,16 @@ function Application() {
             </RequireAccount>
           }
         />
+        <Route path="/work" element={<Navigate replace to="/" />} />
         <Route
-          path="/work"
+          path="/groups"
+          element={<Navigate to="/settings#groups" replace />}
+        />
+        <Route
+          path="/groups/:id"
           element={
             <RequireAccount>
-              <WorkPage />
+              <GroupPage />
             </RequireAccount>
           }
         />
@@ -179,6 +203,14 @@ function Application() {
           element={
             <RequireAccount>
               <EditorialDraftPreviewPage />
+            </RequireAccount>
+          }
+        />
+        <Route
+          path="/editorial-drafts/:id/manual-agent-sync"
+          element={
+            <RequireAccount>
+              <ManualAgentSyncPage />
             </RequireAccount>
           }
         />

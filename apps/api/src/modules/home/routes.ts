@@ -1,11 +1,12 @@
-import { hasOwner, ownedBy, ownershipInclude } from "../documents/ownership.js";
 import type { FastifyInstance } from "fastify";
 import { Type, type Static } from "@sinclair/typebox";
-import { Prisma, prisma } from "@nucb/database";
+import { Prisma, prisma, userGroupMemberships } from "@nucb/database";
 import {
   DocumentType,
+  type DocumentTypeData,
   type WorkSummary,
   type PublicationSummary,
+  type DocumentPublicationDetails,
   type DiscussionSummary,
 } from "@nucb/contracts";
 import { fail, webPrincipal } from "../../auth/principal.js";
@@ -59,6 +60,65 @@ const encode = (time: string, id: string, priority = 0) =>
 // These lists share the library's availability rules; no private content is selected.
 const available = () =>
   Prisma.sql`d.deleted_at IS NULL AND d.id NOT IN (${Prisma.join(HIDDEN_STYLE_GUIDE_IDS)})`;
+// Skip type-only revisions when showing the latest published content.
+const publishedRevision = Prisma.sql`
+  LEFT JOIN LATERAL (
+    SELECT revision_number, created_at, created_by, change_summary, change_proposal_id
+    FROM document_revisions WHERE document_id = d.id
+      AND (revision_number = 1 OR content_sha256 <> parent_content_sha256 OR title_changed)
+    ORDER BY revision_number DESC LIMIT 1
+  ) r ON true
+`;
+const documentPublicationDetails = Prisma.sql`
+  ARRAY(
+    SELECT name FROM (
+      SELECT 0 AS kind, u.display_name AS name, o.added_at, o.user_id AS id
+      FROM document_owners o JOIN users u ON u.id = o.user_id WHERE o.document_id = d.id
+      UNION ALL
+      SELECT 1, g.name, o.added_at, o.group_id
+      FROM document_group_owners o JOIN user_groups g ON g.id = o.group_id WHERE o.document_id = d.id
+    ) AS owner_names ORDER BY kind, added_at, id
+  ) AS "ownerNames",
+  date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) AS "publishedAt",
+  (SELECT count(*)::int FROM document_change_proposals p WHERE p.document_id = d.id AND p.status = 'open') AS "pendingRevisionCount"
+`;
+
+async function workPublications(items: WorkSummary[]) {
+  const ids = [
+    ...new Set(
+      items.flatMap((item) =>
+        item.savedEdit
+          ? [item.savedEdit.documentId]
+          : item.targets
+              .filter((target) => target.operation === "update")
+              .map((target) => target.id),
+      ),
+    ),
+  ];
+  const publications = new Map<string, DocumentPublicationDetails>();
+  if (ids.length) {
+    const rows = await prisma.$queryRaw<
+      Array<
+        Omit<DocumentPublicationDetails, "publishedAt"> & {
+          id: string;
+          publishedAt: Date;
+        }
+      >
+    >(Prisma.sql`
+      SELECT d.id, ${documentPublicationDetails} FROM documents d
+      ${publishedRevision}
+      WHERE d.id IN (${Prisma.join(ids)}) AND ${available()}
+    `);
+    for (const { id, ...row } of rows) {
+      publications.set(id, {
+        ...row,
+        publishedAt: row.publishedAt.toISOString(),
+      });
+    }
+  }
+  return publications;
+}
+
 export async function homeRoutes(app: FastifyInstance) {
   app.addHook("onSend", async (_request, reply) => {
     reply.header("cache-control", "private, no-store");
@@ -128,12 +188,26 @@ export async function homeRoutes(app: FastifyInstance) {
         ${after ? Prisma.sql`AND (priority > ${after.priority} OR (priority = ${after.priority} AND (updated < ${new Date(after.time)} OR (updated = ${new Date(after.time)} AND identity > ${after.id}))))` : Prisma.empty}
       ORDER BY priority ASC, updated DESC, identity ASC LIMIT ${limit + 1}
     `);
+      const items = rows.slice(0, limit).map((row) => ({
+        ...row.item,
+        reviewable: Boolean(row.item.reviewable),
+        updatedAt: row.updated.toISOString(),
+      }));
+      const publications = await workPublications(items);
+      for (const item of items) {
+        if (item.savedEdit) {
+          item.savedEdit.publication = publications.get(
+            item.savedEdit.documentId,
+          );
+        }
+        for (const target of item.targets) {
+          if (target.operation === "update") {
+            target.publication = publications.get(target.id);
+          }
+        }
+      }
       return {
-        items: rows.slice(0, limit).map((row) => ({
-          ...row.item,
-          reviewable: Boolean(row.item.reviewable),
-          updatedAt: row.updated.toISOString(),
-        })),
+        items,
         nextCursor:
           rows.length > limit
             ? encode(
@@ -153,30 +227,34 @@ export async function homeRoutes(app: FastifyInstance) {
       const limit = request.query.limit ?? 30;
       const after = cursor(request.query.cursor);
       const library = request.query.order === "library";
+      const mine = request.query.scope === "mine";
       const rows = await prisma.$queryRaw<
-        Array<Omit<PublicationSummary, "publishedAt"> & { publishedAt: Date }>
+        Array<
+          Omit<PublicationSummary, "publishedAt" | "owner"> & {
+            publishedAt: Date;
+          }
+        >
       >(Prisma.sql`
-      SELECT d.id, d.title, d.document_type AS "documentType", (SELECT string_agg(u.display_name, ', ' ORDER BY o.added_at, o.user_id)
-          FROM document_owners o JOIN users u ON u.id = o.user_id WHERE o.document_id = d.id) AS owner,
-        d.current_version_number AS "currentVersion", COALESCE(r.revision_number, 1) AS "publishedVersion", date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) AS "publishedAt",
+      ${mine ? userGroupMemberships(user.userId) : Prisma.empty}
+      SELECT d.id, d.title, d.document_type AS "documentType", ${documentPublicationDetails},
+        d.current_version_number AS "currentVersion", COALESCE(r.revision_number, 1) AS "publishedVersion",
         actor.display_name AS actor, contributor.display_name AS contributor, r.change_summary AS "changeSummary",
         (SELECT count(*)::int FROM document_comments c WHERE c.document_id = d.id AND c.disposition = 'open') AS "openCommentCount",
-        (SELECT count(*)::int FROM document_change_proposals p WHERE p.document_id = d.id AND p.status = 'open') AS "pendingRevisionCount",
         EXISTS (SELECT 1 FROM document_saved_edits s WHERE s.document_id = d.id AND s.user_id = ${user.userId}::uuid) AS "hasSavedEdits"
       FROM documents d
-      -- Type-only revisions have identical source hashes. Keep their current version
-      -- in the library, but do not present them as new published content activity.
-      LEFT JOIN LATERAL (
-        SELECT revision_number, created_at, created_by, change_summary, change_proposal_id
-        FROM document_revisions WHERE document_id = d.id
-          AND (revision_number = 1 OR content_sha256 <> parent_content_sha256 OR title_changed)
-        ORDER BY revision_number DESC LIMIT 1
-      ) r ON true
+      ${publishedRevision}
       LEFT JOIN users actor ON actor.id = r.created_by
       LEFT JOIN document_change_proposals p ON p.id = r.change_proposal_id
       LEFT JOIN users contributor ON contributor.id = p.created_by AND p.created_by <> r.created_by
       WHERE ${available()}
-        ${request.query.scope === "mine" ? Prisma.sql`AND EXISTS (SELECT 1 FROM document_owners o WHERE o.document_id = d.id AND o.user_id = ${user.userId}::uuid)` : Prisma.empty}
+        ${
+          mine
+            ? Prisma.sql`AND (
+          EXISTS (SELECT 1 FROM document_owners o WHERE o.document_id = d.id AND o.user_id = ${user.userId}::uuid)
+          OR EXISTS (SELECT 1 FROM document_group_owners o JOIN memberships ON memberships.id = o.group_id WHERE o.document_id = d.id)
+        )`
+            : Prisma.empty
+        }
         ${request.query.q?.trim() ? Prisma.sql`AND strpos(lower(d.title), lower(${request.query.q.trim()})) > 0` : Prisma.empty}
         ${request.query.type ? Prisma.sql`AND d.document_type::text = ${request.query.type}` : Prisma.empty}
         ${after ? (library ? Prisma.sql`AND d.id > ${after.id}` : Prisma.sql`AND (date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) < ${new Date(after.time)} OR (date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) = ${new Date(after.time)} AND d.id > ${after.id}))`) : Prisma.empty}
@@ -185,6 +263,7 @@ export async function homeRoutes(app: FastifyInstance) {
       return {
         items: rows.slice(0, limit).map((row) => ({
           ...row,
+          owner: row.ownerNames.length ? row.ownerNames.join(", ") : null,
           publishedAt: row.publishedAt.toISOString(),
         })),
         nextCursor:
@@ -197,58 +276,83 @@ export async function homeRoutes(app: FastifyInstance) {
       };
     },
   );
-  app.get<{ Querystring: QueryData }>(
+  const DiscussionQuery = Type.Composite([
+    Query,
+    Type.Object({ source: Type.Optional(Type.Literal("draft")) }),
+  ]);
+  app.get<{ Querystring: Static<typeof DiscussionQuery> }>(
     "/home/discussions",
-    { schema: { querystring: Query } },
+    { schema: { querystring: DiscussionQuery } },
     async (request) => {
-      const user = webPrincipal(request);
+      const { userId } = webPrincipal(request);
       const limit = request.query.limit ?? 30;
       const after = cursor(request.query.cursor);
-      const rows = await prisma.documentComment.findMany({
-        where: {
-          disposition: "open",
-          document: { deletedAt: null, id: { notIn: HIDDEN_STYLE_GUIDE_IDS } },
-          ...(request.query.scope === "all"
-            ? {}
-            : {
-                OR: [
-                  { createdBy: user.userId },
-                  { document: ownedBy(user.userId) },
-                ],
-              }),
-          ...(after
-            ? {
-                AND: [
-                  {
-                    OR: [
-                      { createdAt: { lt: new Date(after.time) } },
-                      { createdAt: new Date(after.time), id: { lt: after.id } },
-                    ],
-                  },
-                ],
-              }
-            : {}),
-        },
-        select: {
-          id: true,
-          documentId: true,
-          body: true,
-          createdAt: true,
-          author: { select: { id: true, displayName: true } },
-          document: {
-            select: { title: true, ...ownershipInclude, documentType: true },
-          },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: limit + 1,
-      });
+      const all = request.query.scope === "all";
+      const draftOnly = request.query.source === "draft";
+      const rows = await prisma.$queryRaw<
+        Array<
+          Omit<
+            DiscussionSummary,
+            "excerpt" | "href" | "createdAt" | "documentType" | "close"
+          > & {
+            createdAt: Date;
+            documentType: DocumentTypeData | null;
+            draftId: string | null;
+            closeVersion: number | null;
+            body: string;
+          }
+        >
+      >(Prisma.sql`
+        ${userGroupMemberships(userId)}, discussions AS (
+          SELECT c.id, c.body, c.created_at, d.id AS document_id, d.title,
+            d.document_type, c.created_by, NULL::text AS draft_id,
+            CASE WHEN ownership.is_owner THEN 'On your document' ELSE 'Your comment' END AS relationship,
+            CASE WHEN ownership.is_owner OR c.created_by = ${userId}::uuid THEN c.row_version END AS close_version
+          FROM document_comments c
+          JOIN documents d ON d.id = c.document_id
+          CROSS JOIN LATERAL (
+            SELECT EXISTS (
+              SELECT 1 FROM document_owners o WHERE o.document_id = d.id AND o.user_id = ${userId}::uuid
+            ) OR EXISTS (
+              SELECT 1 FROM document_group_owners o JOIN memberships ON memberships.id = o.group_id
+              WHERE o.document_id = d.id
+            ) AS is_owner
+          ) ownership
+          WHERE ${!draftOnly} AND c.disposition = 'open' AND ${available()}
+            AND (${all} OR c.created_by = ${userId}::uuid OR ownership.is_owner)
+          UNION ALL
+          -- Draft previews require assignment. Inherited comments already have a published record.
+          SELECT c.id, c.body, c.created_at, target.doc_guid,
+            COALESCE(NULLIF(BTRIM(substring(candidate.content_myst from '(?n)^# +([^\r\n]+)')), ''),
+              d.title, 'Untitled draft'),
+            COALESCE(d.document_type, target.document_type), c.created_by, w.id, 'On your draft', NULL::int
+          FROM draft_preview_comments c
+          JOIN drafts w ON w.id = c.draft_id
+          JOIN draft_document_targets target ON target.id = c.target_id AND target.draft_id = w.id
+          JOIN draft_document_candidates candidate ON candidate.target_id = target.id
+          LEFT JOIN documents d ON d.id = target.doc_guid
+          WHERE ${!all} AND w.assigned_to = ${userId}::uuid
+            AND w.status IN ('ready', 'in_progress')
+            AND (w.expires_at IS NULL OR w.expires_at > now())
+            AND c.disposition = 'open' AND c.origin = 'draft'
+            AND target.doc_guid NOT IN (${Prisma.join(HIDDEN_STYLE_GUIDE_IDS)})
+            AND d.deleted_at IS NULL AND (target.operation = 'create' OR d.id IS NOT NULL)
+        )
+        SELECT c.id, c.body, c.created_at AS "createdAt", c.document_id AS "documentId",
+          c.title AS "documentTitle", c.document_type AS "documentType", c.draft_id AS "draftId",
+          c.relationship, c.close_version AS "closeVersion", u.id AS "authorId", u.display_name AS author
+        FROM discussions c JOIN users u ON u.id = c.created_by
+        ${after ? Prisma.sql`WHERE (c.created_at, c.id::text) < (${new Date(after.time)}, ${after.id})` : Prisma.empty}
+        ORDER BY c.created_at DESC, c.id::text DESC
+        LIMIT ${limit + 1}
+      `);
       const items: DiscussionSummary[] = rows.slice(0, limit).map((row) => ({
         id: row.id,
         documentId: row.documentId,
-        documentTitle: row.document.title,
-        documentType: row.document.documentType,
-        author: row.author.displayName,
-        authorId: row.author.id,
+        documentTitle: row.documentTitle,
+        documentType: row.documentType ?? undefined,
+        author: row.author,
+        authorId: row.authorId,
         excerpt: row.body
           .replace(/<[^>]*>/g, "")
           .replace(/!?(?:\[([^\]]*)\])\([^)]*\)/g, "$1")
@@ -256,11 +360,15 @@ export async function homeRoutes(app: FastifyInstance) {
           .replace(/\s+/g, " ")
           .trim()
           .slice(0, 240),
-        relationship: hasOwner(row.document, user.userId)
-          ? "On your document"
-          : "Your comment",
+        relationship: row.relationship,
+        close:
+          row.closeVersion === null
+            ? undefined
+            : { rowVersion: row.closeVersion },
         createdAt: row.createdAt.toISOString(),
-        href: `/documents/${row.documentId}#comment-${row.id}`,
+        href: row.draftId
+          ? `/editorial-drafts/${row.draftId}/preview?document=${row.documentId}#comment-${row.id}`
+          : `/documents/${row.documentId}#comment-${row.id}`,
       }));
       return {
         items,

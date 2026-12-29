@@ -5,6 +5,7 @@ import {
   type Comparison,
 } from "./revisions.js";
 import { DocumentHeader } from "./DocumentHeader.js";
+import { PublicPostingNotice } from "./PublicPostingNotice.js";
 import { DocumentOwners } from "./DocumentOwners.js";
 import {
   DocumentWorkSidebar,
@@ -355,59 +356,62 @@ function CommentsPanel({
         <span>Include closed</span>
       </label>
       {comments.isError ? <ErrorNotice error={comments.error} /> : null}
-      <ol className="record-list comment-list">
-        {items.map((comment) => (
-          <CommentCard
-            key={comment.id}
-            id={comment.id}
-            quote={comment.safeExcerpt}
-            body={comment.body}
-            author={comment.author}
-            feedback={Boolean(
-              user &&
-              document.canEditDirectly &&
-              comment.authorId !== user.id &&
-              comment.disposition === "open",
-            )}
-            agentName={comment.agentName}
-            createdAt={comment.createdAt}
-            density="compact"
-            disposition={comment.disposition}
-            closureReason={comment.closureReason}
-            anchorHealth={comment.anchorHealth}
-            anchorFailureCode={comment.anchorFailureCode}
-            focused={focusedCommentId === comment.id}
-            onFocusAnchor={() => onFocusComment(comment.id)}
-            actions={
-              <>
-                {comment.disposition === "open" &&
-                (document.canEditDirectly || comment.authorId === user?.id) ? (
-                  <button
-                    className="text-button record-action"
-                    onClick={() => state.mutate({ comment, action: "close" })}
-                  >
-                    <RecordActionIcon name="close" />
-                    Close
-                  </button>
-                ) : null}
-                {comment.disposition === "open" &&
-                comment.authorId === user?.id ? (
-                  <CommentBodyEditor
-                    url={`/documents/${document.id}/comments/${comment.id}`}
-                    body={comment.body}
-                    rowVersion={comment.rowVersion}
-                    onSaved={() =>
-                      queryClient.invalidateQueries({
-                        queryKey: ["comments", document.id],
-                      })
-                    }
-                  />
-                ) : null}
-              </>
-            }
-          />
-        ))}
-      </ol>
+      {items.length ? (
+        <ol className="record-list comment-list">
+          {items.map((comment) => (
+            <CommentCard
+              key={comment.id}
+              id={comment.id}
+              quote={comment.safeExcerpt}
+              body={comment.body}
+              author={comment.author}
+              feedback={Boolean(
+                user &&
+                document.canEditDirectly &&
+                comment.authorId !== user.id &&
+                comment.disposition === "open",
+              )}
+              agentName={comment.agentName}
+              createdAt={comment.createdAt}
+              density="compact"
+              disposition={comment.disposition}
+              closureReason={comment.closureReason}
+              anchorHealth={comment.anchorHealth}
+              anchorFailureCode={comment.anchorFailureCode}
+              focused={focusedCommentId === comment.id}
+              onFocusAnchor={() => onFocusComment(comment.id)}
+              actions={
+                <>
+                  {comment.disposition === "open" &&
+                  (document.canEditDirectly ||
+                    comment.authorId === user?.id) ? (
+                    <button
+                      className="text-button record-action"
+                      onClick={() => state.mutate({ comment, action: "close" })}
+                    >
+                      <RecordActionIcon name="close" />
+                      Close
+                    </button>
+                  ) : null}
+                  {comment.disposition === "open" &&
+                  comment.authorId === user?.id ? (
+                    <CommentBodyEditor
+                      url={`/documents/${document.id}/comments/${comment.id}`}
+                      body={comment.body}
+                      rowVersion={comment.rowVersion}
+                      onSaved={() =>
+                        queryClient.invalidateQueries({
+                          queryKey: ["comments", document.id],
+                        })
+                      }
+                    />
+                  ) : null}
+                </>
+              }
+            />
+          ))}
+        </ol>
+      ) : null}
       {items.filter(
         (c) => c.anchorHealth === "orphaned" || c.anchorHealth === "ambiguous",
       ).length ? (
@@ -501,7 +505,7 @@ export function NewDocument() {
         queryClient.invalidateQueries({ queryKey: ["home"] }),
         queryClient.invalidateQueries({ queryKey: ["drafts"] }),
       ]);
-      navigate("/work?view=in-progress&filter=all");
+      navigate("/");
     },
   });
   const busy = createDocument.isPending || saveForLater.isPending;
@@ -551,6 +555,7 @@ export function NewDocument() {
       <DocumentBackNavigation to="/documents">
         ← All documents
       </DocumentBackNavigation>
+      <PublicPostingNotice />
       {createDocument.isError ? (
         <ErrorNotice error={createDocument.error} />
       ) : null}
@@ -604,8 +609,9 @@ export function NewDocument() {
             </Link>
           </div>
           <p className="status-line">
-            Save draft keeps this draft private in Your work. Publish document
-            makes it available in the document library.
+            Save draft keeps this draft private and adds it to Continue your
+            work on Home. Publish document makes it available in the document
+            library.
           </p>
         </form>
         <Suspense fallback={<p>Loading editor…</p>}>
@@ -707,12 +713,6 @@ export function DocumentView() {
       <DocumentHeader
         className="document-heading"
         headingRef={work.headingRef}
-        work={{
-          ...work,
-          commentCount: commentHighlights.data?.items.filter(
-            (comment) => comment.disposition === "open",
-          ).length,
-        }}
         navigation={
           <>
             <DocumentBackNavigation to="/documents">
@@ -814,6 +814,12 @@ export function DocumentView() {
         </article>
         <DocumentWorkSidebar
           open={work.open}
+          onChange={work.changeOpen}
+          commentCount={
+            commentHighlights.data?.items.filter(
+              (comment) => comment.disposition === "open",
+            ).length
+          }
           feedback={
             <CommentsPanel
               document={document.data}

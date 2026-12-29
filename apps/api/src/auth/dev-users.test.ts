@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({
+  findUsername: vi.fn(),
   findUser: vi.fn(),
   createSession: vi.fn(),
   revokeSession: vi.fn(),
@@ -9,7 +10,8 @@ const database = vi.hoisted(() => ({
 vi.mock("@nucb/database", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nucb/database")>()),
   prisma: {
-    user: { findMany: database.findUser },
+    $queryRaw: database.findUsername,
+    user: { findUnique: database.findUser },
     webSession: {
       create: database.createSession,
       updateMany: database.revokeSession,
@@ -45,7 +47,8 @@ describe("development user switching", () => {
     vi.stubEnv("NUCB_DEPLOYMENT_ENVIRONMENT", "");
     vi.stubEnv("API_PUBLIC_URL", "http://localhost:3000");
     vi.clearAllMocks();
-    database.findUser.mockResolvedValue([demoreviewer]);
+    database.findUsername.mockResolvedValue([{ id: demoreviewer.id }]);
+    database.findUser.mockResolvedValue(demoreviewer);
     database.createSession.mockResolvedValue({});
     database.revokeSession.mockResolvedValue({ count: 1 });
   });
@@ -69,7 +72,7 @@ describe("development user switching", () => {
         expect(response.statusCode).toBe(404);
         expect(response.headers["set-cookie"]).toBeUndefined();
       }
-      expect(database.findUser).not.toHaveBeenCalled();
+      expect(database.findUsername).not.toHaveBeenCalled();
       expect(database.createSession).not.toHaveBeenCalled();
       await app.close();
     },
@@ -94,7 +97,7 @@ describe("development user switching", () => {
         })
       ).statusCode,
     ).toBe(404);
-    expect(database.findUser).not.toHaveBeenCalled();
+    expect(database.findUsername).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -136,7 +139,8 @@ describe("development user switching", () => {
       id: "registered-demoauthor",
       displayName: "demoauthor",
     };
-    database.findUser.mockResolvedValue([canonical]);
+    database.findUsername.mockResolvedValue([{ id: canonical.id }]);
+    database.findUser.mockResolvedValue(canonical);
     const app = await devApp();
     expect(
       (await app.inject("/api/v1/auth/dev/users")).json().users[0],
@@ -148,22 +152,13 @@ describe("development user switching", () => {
     });
     expect(response.json().id).toBe(canonical.id);
     expect(database.findUser).toHaveBeenCalledWith({
-      where: {
-        displayName: { equals: "demoauthor", mode: "insensitive" },
-        disabledAt: null,
-        email: { not: null },
-        passwordHash: { not: null },
-      },
-      take: 2,
+      where: { id: canonical.id },
     });
     await app.close();
   });
 
-  it.each([
-    { users: [] },
-    { users: [demoreviewer, { ...demoreviewer, id: "another-demoreviewer" }] },
-  ])("refuses missing or ambiguous accounts", async ({ users }) => {
-    database.findUser.mockResolvedValue(users);
+  it("refuses missing accounts", async () => {
+    database.findUsername.mockResolvedValue([]);
     const app = await devApp();
     expect(
       (await app.inject("/api/v1/auth/dev/users")).json().users[0].id,

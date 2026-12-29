@@ -27,6 +27,7 @@ import {
   documentGuid,
   prisma,
   Prisma,
+  userGroupIds,
 } from "@nucb/database";
 import { webPrincipal } from "../../auth/principal.js";
 import {
@@ -169,7 +170,7 @@ const summary = (
       }
     : {}),
 });
-const response = (
+const response = async (
   d: OwnedDocument & {
     id: string;
     slug: string;
@@ -187,7 +188,7 @@ const response = (
   diagnostics: analyzeMyst(d.contentMyst, d.id).diagnostics,
   supportProfile: SUPPORT_PROFILE,
   createdAt: d.createdAt.toISOString(),
-  canEditDirectly: hasOwner(d, userId),
+  canEditDirectly: await hasOwner(d, userId),
 });
 const count = (patch: { hunks: { added: string[]; removed: string[] }[] }) => ({
   linesAdded: patch.hunks.reduce((n, h) => n + h.added.length, 0),
@@ -517,7 +518,9 @@ export async function documentRoutes(app: FastifyInstance) {
         where: {
           deletedAt: null,
           id: { notIn: HIDDEN_STYLE_GUIDE_IDS },
-          ...(request.query.scope === "mine" ? ownedBy(user.id) : {}),
+          ...(request.query.scope === "mine"
+            ? ownedBy(user.id, await userGroupIds(user.id))
+            : {}),
         },
         orderBy: { id: "asc" },
         include: {

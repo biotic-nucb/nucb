@@ -138,11 +138,12 @@ if [[ "$rollout" == 1 ]]; then
   fi
 fi
 
-# Application code ships in the image. The host needs only Compose and the backup entry points.
+# Application code ships in the image. Upload Compose and the host job scripts separately.
 (
   cd "$root"
   rsync -azR -e "ssh -i '$private_key' -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10" \
     deploy/compose.ec2.yaml deploy/backup.sh deploy/install-backup.sh deploy/nucb-backup-wrapper.sh \
+    deploy/install-email-check.sh \
     "ec2-user@$host:/opt/nucb/app/"
 )
 
@@ -209,8 +210,15 @@ fi
 export vite_api_url
 flock -w "${DEPLOY_LOCK_TIMEOUT_SECONDS:-600}" /var/lock/nucb-backup.lock bash -s <<'MUTATION'
 set -euo pipefail
-NUCB_APP_IMAGE=nucb-prototype:incoming docker compose -f app/deploy/compose.ec2.yaml --env-file .env \
-  run --rm -T --no-deps app /bin/sh /app/confirm_env.sh </dev/null
+email_check_status="$(
+  NUCB_APP_IMAGE=nucb-prototype:incoming docker compose -f app/deploy/compose.ec2.yaml --env-file .env \
+    run --rm -T --no-deps app /bin/sh -ec '
+      /bin/sh /app/confirm_env.sh
+      if [ "$NUCB_DEPLOYMENT_ENVIRONMENT" = production ]; then
+        node apps/api/dist/auth/email.js --check-config
+      fi
+    ' </dev/null
+)"
 docker tag nucb-prototype:incoming nucb-prototype:latest
 docker compose -f app/deploy/compose.ec2.yaml --env-file .env up -d db
 until docker compose -f app/deploy/compose.ec2.yaml --env-file .env exec -T db pg_isready -U nucb -d nucb </dev/null; do sleep 3; done
@@ -244,6 +252,9 @@ if [[ "$app_ready" != true ]]; then
   exit 1
 fi
 echo "Application health check passed."
+if [[ "$NUCB_DEPLOYMENT_ENVIRONMENT" == production ]]; then
+  sudo bash app/deploy/install-email-check.sh "$email_check_status" </dev/null
+fi
 MUTATION
 EOF
 )

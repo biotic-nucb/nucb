@@ -335,15 +335,8 @@ and [Submit plugins](https://developers.openai.com/plugins/deploy/submission).
 
 ## Working without an MCP connection
 
-AI draft pages offer two accordion sections: **Use automated AI agent
-communication (MCP)** and **Use manual agent file sync**, each with its own
-suggested prompt and help. Opening either section closes the other. The selected
-section is remembered in this browser
-across new and existing drafts. MCP starts expanded and includes a link to agent
-connection setup; manual file sync starts collapsed.
-
-After creating a new AI document draft or an AI edit draft, expand **Use manual
-agent file sync** and use **Download AI Context**. The server returns a ZIP containing:
+Open **Manual agent sync** from the AI draft setup or from the draft editor's
+action row. Choose **Download AI Context**. The server returns a ZIP containing:
 
 - The main Markdown file, named `<document ID>.md`. A new document starts with
   only an untitled heading; later downloads include the current draft.
@@ -361,17 +354,17 @@ agent file sync** and use **Download AI Context**. The server returns a ZIP cont
 - `PROMPT.txt` with a suggested prompt for the exact draft in this archive.
 
 Give the ZIP to your agent with the prompt from `PROMPT.txt` or the same draft's
-review page. Ask it to address open feedback and edit the main Markdown file while
+manual sync page. Ask it to address open feedback and edit the main Markdown file while
 keeping its filename. New assets should be referenced from the Markdown by
 filename. Download again after adding or changing comments. File uploads do not
 automatically resolve comments; resolve them after reviewing the agent's changes.
 
 The document's **Your drafts** cards show each draft GUID and a trash action to
 discard its unpublished work. Newly created drafts appear here and in **My drafts**
-immediately, before any agent upload or submission. **Review draft** also provides Download/Upload AI
-Context for active single-document drafts, including while waiting for the first
-submission. Save or discard unsaved browser edits before syncing files. Closed
-drafts do not offer file sync.
+immediately, before any agent upload or submission. Manual sync is available for
+active single-document drafts, including while waiting for the first submission.
+The editor prompts you to save or discard unsaved edits before opening the sync
+page. After uploading, use **Back to draft** to review your changes.
 
 Use **Upload AI Context** to attach the returned Markdown and assets, or one or
 more ZIPs. Archives are expanded first; later archives overwrite matching paths,

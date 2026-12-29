@@ -1,3 +1,4 @@
+import { DocumentId } from "@nucb/contracts";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
@@ -155,9 +156,9 @@ export function SignupPage() {
           </div>
         ) : null}
         <label>
-          Name
+          Username
           <input
-            autoComplete="name"
+            autoComplete="username"
             required
             maxLength={80}
             value={displayName}
@@ -348,7 +349,7 @@ export function ForgotPasswordPage() {
       {sent ? (
         <>
           <div className="notice success" role="status">
-            If an account exists for that address, a reset link has been sent.
+            If the account can receive email, a reset link has been sent.
           </div>
           <Link to="/login">Back to sign in</Link>
         </>
@@ -453,7 +454,109 @@ export function ResetPasswordPage() {
   );
 }
 
-export function RequireAccount({ children }: { children: React.ReactNode }) {
+const invitationDocumentPattern = new RegExp(DocumentId.pattern!);
+
+export function AcceptInvitationPage() {
+  const { acceptUser } = useAuth();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const token = params.get("token") ?? "";
+  const documentId = params.get("document");
+  const documentPath =
+    documentId && invitationDocumentPattern.test(documentId)
+      ? `/documents/${documentId}`
+      : null;
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const fields = new FormData(event.currentTarget);
+    const displayName = String(fields.get("displayName")).trim();
+    const password = String(fields.get("password"));
+    if (password !== fields.get("confirmation"))
+      return setError("Passwords do not match");
+    setError("");
+    setPending(true);
+    try {
+      const user = await api<AuthUser>("/auth/accept-invitation", {
+        method: "POST",
+        body: JSON.stringify({ token, displayName, password }),
+      });
+      acceptUser(user);
+      navigate(documentPath ?? "/settings#groups", { replace: true });
+    } catch (caught) {
+      setError(messageFor(caught));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <AuthCard
+      eyebrow={documentPath ? "Document invitation" : "Group invitation"}
+      title="Set up your account"
+    >
+      {token ? (
+        <form className="auth-form" onSubmit={submit}>
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          <label>
+            Username
+            <input
+              name="displayName"
+              autoComplete="username"
+              required
+              maxLength={80}
+            />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              autoComplete="new-password"
+              type="password"
+              required
+              minLength={12}
+              maxLength={128}
+            />
+            <small>Use at least 12 characters.</small>
+          </label>
+          <label>
+            Confirm password
+            <input
+              name="confirmation"
+              autoComplete="new-password"
+              type="password"
+              required
+              minLength={12}
+              maxLength={128}
+            />
+          </label>
+          <button disabled={pending}>
+            {pending ? "Creating account…" : "Create account"}
+          </button>
+        </form>
+      ) : (
+        <p className="notice error" role="alert">
+          This invitation link is incomplete.
+        </p>
+      )}
+    </AuthCard>
+  );
+}
+
+export function RequireAccount({
+  children,
+  allowUnverified = false,
+}: {
+  children: React.ReactNode;
+  allowUnverified?: boolean;
+}) {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading)
@@ -469,7 +572,8 @@ export function RequireAccount({ children }: { children: React.ReactNode }) {
         to={`/login?returnTo=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
       />
     );
-  if (!user.emailVerified) return <Navigate replace to="/verify-email" />;
+  if (!allowUnverified && !user.emailVerified)
+    return <Navigate replace to="/verify-email" />;
   return children;
 }
 

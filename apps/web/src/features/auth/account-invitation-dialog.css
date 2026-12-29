@@ -1,0 +1,19 @@
+.account-invitation-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.account-invitation-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.account-invitation-dialog form {
+  display: grid;
+  gap: 0.85rem;
+}
+.account-invitation-dialog :is(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

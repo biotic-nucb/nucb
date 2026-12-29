@@ -1,5 +1,4 @@
 import type { ReactNode, Ref } from "react";
-import { DocumentWorkToggle } from "./DocumentWorkSidebar.js";
 
 export function DocumentHeader({
   navigation,
@@ -8,11 +7,9 @@ export function DocumentHeader({
   metadata,
   actions,
   views,
-  toolbarActions,
   toolbarNotice,
   headingRef,
   className = "",
-  work,
 }: {
   navigation?: ReactNode;
   title: string;
@@ -20,15 +17,9 @@ export function DocumentHeader({
   metadata: ReactNode;
   actions?: ReactNode;
   views?: ReactNode;
-  toolbarActions?: ReactNode;
   toolbarNotice?: ReactNode;
   headingRef: Ref<HTMLElement>;
   className?: string;
-  work: {
-    open: boolean;
-    changeOpen(open: boolean): void;
-    commentCount?: number;
-  };
 }) {
   return (
     <header
@@ -54,22 +45,12 @@ export function DocumentHeader({
           </div>
         ) : null}
       </div>
-      <div className="document-workspace-toolbar">
-        {views}
-        {toolbarNotice}
-        <div
-          className="document-workspace-actions"
-          role="group"
-          aria-label="Workspace controls"
-        >
-          {toolbarActions}
-          <DocumentWorkToggle
-            open={work.open}
-            onChange={work.changeOpen}
-            commentCount={work.commentCount}
-          />
+      {views || toolbarNotice ? (
+        <div className="document-workspace-toolbar">
+          {views}
+          {toolbarNotice}
         </div>
-      </div>
+      ) : null}
     </header>
   );
 }

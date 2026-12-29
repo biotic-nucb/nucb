@@ -143,7 +143,7 @@ for (const source of [
   "# My unfinished document\n\nMore to write.\n",
   "Unfinished notes without a title.\n",
 ]) {
-  test(`saves ${source.startsWith("#") ? "a new document" : "incomplete source"} privately and restores it from Your work`, async ({
+  test(`saves ${source.startsWith("#") ? "a new document" : "incomplete source"} privately and restores it from Home`, async ({
     page,
   }) => {
     const state = await setup(page);
@@ -163,7 +163,7 @@ for (const source of [
         page.getByRole("button", { name: "Publish document", exact: true }),
       ).toBeDisabled();
     await save.click();
-    await expect(page).toHaveURL("/work?view=in-progress&filter=all");
+    await expect(page).toHaveURL("/");
     expect(state.saved).toEqual({
       documentType: "definition",
       contentMyst: source,
@@ -206,7 +206,7 @@ test("keeps new-document source after a failed save and lets the save shortcut r
   expect(state.publications).toBe(0);
   state.failSave = false;
   await editor.press("ControlOrMeta+s");
-  await expect(page).toHaveURL("/work?view=in-progress&filter=all");
+  await expect(page).toHaveURL("/");
   expect(state.saved).toEqual({
     documentType: "component",
     contentMyst: source,

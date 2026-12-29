@@ -50,14 +50,14 @@ a new database manually, run `pnpm db:init --if-empty` to initialize it.
 
 ## Home and collections
 
-After sign-in, Home opens with Continue your work, recently published changes,
-and open discussions. Your work (`/work`) contains active drafts and private saved
-edits; its Discussions view includes your comments and comments on your documents,
-with an All documents scope for shared guides. Document browsing remains at
-`/documents`, defaulting to All documents. Collection, search, and work filters live
-in the URL, so they survive refresh and browser navigation. Search matches published
-document titles. Recently changed uses publication records, including publication
-actor and available contributor credit; private work and comments do not reorder it.
+After sign-in, Home opens with recently published changes, Continue your work,
+and open discussions. Continue your work includes active drafts and private saved
+edits. Your discussions includes comments you wrote, comments on documents you
+own, and feedback on your drafts. Document browsing lives at `/documents` and
+opens to All documents by default. The URL preserves collection and search filters
+across refresh and browser navigation. Search matches published document titles.
+Recently changed follows publication records, including publication actor and
+available contributor credit.
 
 The authenticated `/api/v1/home/work`, `/home/publications`, and `/home/discussions`
 summary endpoints use bounded cursor pagination. They omit unpublished source,
@@ -80,3 +80,31 @@ pnpm export -- ./export
 The project includes a React web app, Fastify API, shared TypeBox contracts, Prisma persistence, and Docker Compose services. See `docs/development.md` and `docs/recovery.md`.
 
 For the isolated AWS staging/production prototype pattern, including migrations and the unlisted collaborator URL, see [docs/aws-deployment.md](docs/aws-deployment.md).
+
+## Production email check
+
+On the production EC2 host, add the operator inbox to the private
+`/opt/nucb/env-production.sh` file.
+
+```sh
+NUCB_EMAIL_CHECK_TO=operator@example.com
+```
+
+Deploy the app and install the daily cron job from the repository root.
+
+```sh
+./deploy.sh prod fast
+```
+
+The job runs at 15:00 UTC and sends through the production app’s SES mailer.
+For an immediate test after deploying, SSH into the production host and run
+the same command that cron uses.
+
+```sh
+cd /opt/nucb
+docker compose -f app/deploy/compose.ec2.yaml --env-file .env exec -T app \
+  node apps/api/dist/auth/email.js
+```
+
+A successful run prints the SES message ID. Check the operator inbox to
+confirm receipt. For scheduled runs, see `sudo journalctl -t nucb-email-check`.

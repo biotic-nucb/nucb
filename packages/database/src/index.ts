@@ -1,6 +1,17 @@
-import { Prisma, PrismaClient } from "@prisma/client";
-export { Prisma };
+export { Prisma } from "@prisma/client";
+export { prisma } from "./client.js";
 export { DOCUMENT_AUTHORING_GUIDE_ID } from "./authoring-guide.js";
+export {
+  createUserGroup,
+  deleteUserGroup,
+  expandUserGroups,
+  getUserGroup,
+  listUserGroups,
+  updateUserGroup,
+  userGroupIds,
+  userGroupMemberships,
+  type UserGroupReference,
+} from "./user-groups.js";
 
 export {
   DOCUMENT_GUID_ALPHABET,
@@ -12,8 +23,6 @@ export {
   draftGuid,
   editGuid,
 } from "./document-guid.js";
-
-export const prisma = new PrismaClient();
 
 export const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000004";
 

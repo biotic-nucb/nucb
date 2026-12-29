@@ -3,19 +3,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, apiUrl, ApiError } from "../../lib/api.js";
 import type { ProblemData } from "@nucb/contracts";
 
-export function AiContextActions({
-  draftId,
-  disabled = false,
-}: {
-  draftId: string;
-  disabled?: boolean;
-}) {
+export function AiContextActions({ draftId }: { draftId: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const uploadForm = useRef<HTMLFormElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const queryClient = useQueryClient();
   const [uploaded, setUploaded] = useState(false);
-  const path = `/editorial-drafts/${draftId}/ai-context`;
+  const path = `/editorial-drafts/${encodeURIComponent(draftId)}/ai-context`;
   const download = useMutation({
     mutationFn: async () => {
       const response = await fetch(apiUrl(path), { credentials: "include" });
@@ -57,14 +51,14 @@ export function AiContextActions({
     <>
       <button
         className="button"
-        disabled={disabled || download.isPending || upload.isPending}
+        disabled={download.isPending || upload.isPending}
         onClick={() => download.mutate()}
       >
         {download.isPending ? "Preparing download…" : "Download AI Context"}
       </button>
       <button
         className="button"
-        disabled={disabled || upload.isPending}
+        disabled={upload.isPending}
         onClick={() => {
           upload.reset();
           dialog.current?.showModal();

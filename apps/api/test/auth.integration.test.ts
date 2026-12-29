@@ -15,6 +15,7 @@ const hash = (value: string) =>
 
 integration("account HTTP lifecycle", () => {
   const email = `account-${randomUUID()}@example.com`;
+  const duplicateUsernameEmail = `duplicate-${email}`;
   const password = "correct horse battery staple";
   const replacement = "a newer correct horse battery staple";
   let app: FastifyInstance;
@@ -39,6 +40,9 @@ integration("account HTTP lifecycle", () => {
       await database.prisma.user.deleteMany({
         where: { id: placeholderUserId },
       });
+    await database.prisma.user.deleteMany({
+      where: { email: duplicateUsernameEmail },
+    });
     await app.close();
     await database.prisma.$disconnect();
   });
@@ -60,6 +64,26 @@ integration("account HTTP lifecycle", () => {
     expect(signup.headers["set-cookie"]).toContain("SameSite=Lax");
     cookie = String(signup.headers["set-cookie"]).split(";")[0]!;
     userId = signup.json().id;
+
+    const duplicateUsername = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/signup",
+      payload: {
+        displayName: "  INTEGRATION\t  USER  ",
+        email: duplicateUsernameEmail,
+        password,
+      },
+    });
+    expect(duplicateUsername.statusCode, duplicateUsername.body).toBe(409);
+    expect(duplicateUsername.json().code).toBe("USERNAME_TAKEN");
+
+    const duplicateEmail = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/signup",
+      payload: { displayName: "Another account", email, password },
+    });
+    expect(duplicateEmail.statusCode, duplicateEmail.body).toBe(409);
+    expect(duplicateEmail.json().code).toBe("ACCOUNT_ALREADY_EXISTS");
 
     const allowed = await app.inject({
       method: "GET",

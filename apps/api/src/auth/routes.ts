@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type, type Static } from "@sinclair/typebox";
-import { prisma } from "@nucb/database";
+import { Prisma, prisma } from "@nucb/database";
+import { EmailPreferences, Id } from "@nucb/contracts";
+import {
+  emailDeliveryEnabled,
+  setEmailDelivery,
+  unsubscribeEmail,
+} from "./email-preferences.js";
 import {
   DUMMY_PASSWORD_HASH,
   hashPassword,
@@ -18,13 +24,20 @@ import {
 } from "./session.js";
 import { sendPasswordResetEmail, sendVerificationEmail } from "./email.js";
 import { EMAIL_VERIFICATION_REQUIRED } from "./verification.js";
+import {
+  findActiveUsernameId,
+  normalizeDisplayName,
+  normalizeEmail,
+  validEmail,
+} from "./identifiers.js";
 
 const Email = Type.String({ minLength: 3, maxLength: 254 });
+const DisplayName = Type.String({ minLength: 1, maxLength: 80 });
 const Password = Type.String({ minLength: 1, maxLength: 128 });
 const Token = Type.String({ minLength: 32, maxLength: 200 });
 const SignupBody = Type.Object(
   {
-    displayName: Type.String({ minLength: 1, maxLength: 80 }),
+    displayName: DisplayName,
     email: Email,
     password: Password,
   },
@@ -46,18 +59,25 @@ const ResetBody = Type.Object(
   { token: Token, password: Password },
   { additionalProperties: false },
 );
+const AcceptInvitationBody = Type.Object(
+  { token: Token, displayName: DisplayName, password: Password },
+  { additionalProperties: false },
+);
+const EmailPreferencesUpdate = Type.Pick(EmailPreferences, ["enabled"], {
+  additionalProperties: false,
+});
+const UnsubscribeBody = Type.Object(
+  { token: Id },
+  { additionalProperties: false },
+);
 
-const normalizeEmail = (value: string) =>
-  value.trim().toLocaleLowerCase("en-US");
-const normalizeDisplayName = (value: string) =>
-  value.trim().replace(/\s+/g, " ");
-const validEmail = (value: string) =>
-  value.length <= 254 &&
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
-  ![...value].some((character) => {
-    const code = character.codePointAt(0)!;
-    return code < 32 || code === 127;
-  });
+function signedInEmail(request: FastifyRequest) {
+  const identity = optionalWebIdentity(request);
+  if (!identity)
+    throw fail("AUTHENTICATION_REQUIRED", "Sign in to continue", 401);
+  return identity.email;
+}
+
 const opaqueToken = () => randomBytes(32).toString("base64url");
 export const authUser = (user: {
   id: string;
@@ -78,20 +98,35 @@ function requireEmail(value: string) {
   return email;
 }
 
+function requireUsername(value: string) {
+  const username = normalizeDisplayName(value);
+  if (!username || username.includes("\0"))
+    throw fail("DISPLAY_NAME_REQUIRED", "Enter a username", 400);
+  return username;
+}
+
+function rethrowUsernameConflict(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002" &&
+    /users_username_key|nucb_username_key/.test(String(error.meta?.target))
+  )
+    throw fail(
+      "USERNAME_TAKEN",
+      "That username is already in use. Choose a different one.",
+      409,
+    );
+  throw error;
+}
+
 async function findLoginUser(value: string) {
   const identifier = normalizeDisplayName(value);
   if (identifier.includes("@"))
     return prisma.user.findUnique({
       where: { email: normalizeEmail(identifier) },
     });
-  return prisma.user.findFirst({
-    where: {
-      displayName: { equals: identifier, mode: "insensitive" },
-      disabledAt: null,
-      email: { not: null },
-      passwordHash: { not: null },
-    },
-  });
+  const id = await findActiveUsernameId(prisma, identifier);
+  return id ? prisma.user.findUnique({ where: { id } }) : null;
 }
 
 function clientKey(request: FastifyRequest, email = "") {
@@ -142,14 +177,49 @@ export async function authRoutes(app: FastifyInstance) {
     });
   });
 
+  app.get(
+    "/email-preferences",
+    { schema: { response: { 200: EmailPreferences } } },
+    async (request, reply) => {
+      const email = signedInEmail(request);
+      reply.header("cache-control", "private, no-store");
+      return { email, enabled: await emailDeliveryEnabled(email) };
+    },
+  );
+
+  app.put<{ Body: Static<typeof EmailPreferencesUpdate> }>(
+    "/email-preferences",
+    {
+      schema: {
+        body: EmailPreferencesUpdate,
+        response: { 200: EmailPreferences },
+      },
+    },
+    async (request, reply) => {
+      const email = signedInEmail(request);
+      const { enabled } = request.body;
+      await setEmailDelivery(email, enabled);
+      reply.header("cache-control", "private, no-store");
+      return { email, enabled };
+    },
+  );
+
+  app.post<{ Body: Static<typeof UnsubscribeBody> }>(
+    "/unsubscribe",
+    { schema: { body: UnsubscribeBody } },
+    async (request, reply) => {
+      rateLimit("unsubscribe-email", request.ip, 30);
+      await unsubscribeEmail(request.body.token);
+      return reply.header("cache-control", "no-store").code(204).send();
+    },
+  );
+
   app.post<{ Body: Static<typeof SignupBody> }>(
     "/signup",
     { schema: { body: SignupBody } },
     async (request, reply) => {
       const email = requireEmail(request.body.email);
-      const displayName = normalizeDisplayName(request.body.displayName);
-      if (!displayName)
-        throw fail("DISPLAY_NAME_REQUIRED", "Enter your name", 400);
+      const displayName = requireUsername(request.body.displayName);
       rateLimit("signup", clientKey(request, email), 5);
       const passwordHash = await hashPassword(request.body.password);
       let user;
@@ -158,13 +228,17 @@ export async function authRoutes(app: FastifyInstance) {
           data: { displayName, email, passwordHash },
         });
       } catch (error) {
-        if ((error as { code?: string }).code === "P2002")
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002" &&
+          ["email", "users_email_key"].includes(String(error.meta?.target))
+        )
           throw fail(
             "ACCOUNT_ALREADY_EXISTS",
             "An account already exists for that email address",
             409,
           );
-        throw error;
+        rethrowUsernameConflict(error);
       }
       const session = await createSession(user.id);
       setSessionCookie(reply, session.rawToken);
@@ -209,6 +283,57 @@ export async function authRoutes(app: FastifyInstance) {
       return reply
         .header("cache-control", "no-store")
         .send(authUser({ ...user, email: user.email }));
+    },
+  );
+
+  app.post<{ Body: Static<typeof AcceptInvitationBody> }>(
+    "/accept-invitation",
+    { schema: { body: AcceptInvitationBody } },
+    async (request, reply) => {
+      rateLimit("accept-invitation", request.ip, 20);
+      const displayName = requireUsername(request.body.displayName);
+      const passwordHash = await hashPassword(request.body.password);
+      const now = new Date();
+      const invalid = () =>
+        fail(
+          "INVITATION_INVALID",
+          "This invitation link is invalid, expired, or already used",
+          400,
+        );
+      const user = await prisma
+        .$transaction(async (tx) => {
+          const invitation = await tx.userInvitation.updateManyAndReturn({
+            where: {
+              tokenHash: tokenHash(request.body.token),
+              acceptedAt: null,
+              expiresAt: { gt: now },
+            },
+            data: { acceptedAt: now },
+            select: { userId: true },
+          });
+          if (!invitation[0]) throw invalid();
+          const [activated] = await tx.user.updateManyAndReturn({
+            where: {
+              id: invitation[0].userId,
+              email: { not: null },
+              passwordHash: null,
+              disabledAt: null,
+            },
+            data: { displayName, passwordHash, emailVerifiedAt: now },
+            select: {
+              id: true,
+              email: true,
+              displayName: true,
+              emailVerifiedAt: true,
+            },
+          });
+          if (!activated?.email) throw invalid();
+          return authUser({ ...activated, email: activated.email });
+        })
+        .catch(rethrowUsernameConflict);
+      const session = await createSession(user.id);
+      setSessionCookie(reply, session.rawToken);
+      return reply.header("cache-control", "no-store").send(user);
     },
   );
 
@@ -274,6 +399,8 @@ export async function authRoutes(app: FastifyInstance) {
       throw fail("AUTHENTICATION_REQUIRED", "Sign in to continue", 401);
     if (identity.emailVerified) return reply.code(204).send();
     rateLimit("resend-verification", clientKey(request, identity.email), 3);
+    if (!(await emailDeliveryEnabled(identity.email)))
+      return reply.code(204).send();
     const rawToken = await newVerificationToken(identity.userId);
     await sendVerificationEmail(
       identity.email,
@@ -295,7 +422,8 @@ export async function authRoutes(app: FastifyInstance) {
         user?.email &&
         !user.disabledAt &&
         user.passwordHash &&
-        (!EMAIL_VERIFICATION_REQUIRED || user.emailVerifiedAt)
+        (!EMAIL_VERIFICATION_REQUIRED || user.emailVerifiedAt) &&
+        (await emailDeliveryEnabled(user.email))
       ) {
         const rawToken = await newPasswordResetToken(user.id);
         await sendPasswordResetEmail(
@@ -307,7 +435,7 @@ export async function authRoutes(app: FastifyInstance) {
       }
       return reply.code(202).send({
         message:
-          "If an account exists for that address, a reset link has been sent.",
+          "If the account can receive email, a reset link has been sent.",
       });
     },
   );

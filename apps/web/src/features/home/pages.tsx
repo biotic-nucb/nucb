@@ -1,5 +1,4 @@
-import { OwnershipInvitations } from "../documents/DocumentOwners.js";
-import { useEffect, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Link,
   Navigate,
@@ -8,51 +7,65 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
-import { Admonition, AdmonitionKind } from "myst-to-react";
 import {
-  AVAILABLE_DOCUMENT_TYPES,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  DOCUMENT_TYPES,
+  DOCUMENT_TYPE_LABELS,
+  type DocumentTypeData,
   type SummaryPage,
   type WorkSummary,
   type PublicationSummary,
   type DiscussionSummary,
 } from "@nucb/contracts";
 import { api } from "../../lib/api.js";
-import { DocumentRow } from "../../components/DocumentRow.js";
 import { RecordActionIcon } from "../../components/RecordActionIcon.js";
-import { CommentCard } from "../../components/CommentCard.js";
-import { RecordTime as SummaryTime } from "../../components/RecordMetadata.js";
 import {
-  readLocalState,
-  setLocalState,
-  type DocumentListSectionId,
-} from "../../lib/local-state.js";
+  CommentRow,
+  CommentTable,
+  commentSortValues,
+} from "../../components/CommentTable.js";
+import { RecordTime as SummaryTime } from "../../components/RecordMetadata.js";
 import { useAuth } from "../auth/AuthContext.js";
 import { DocumentEditMenu } from "../documents/pages.js";
 import { PublishAllDrafts } from "../documents/PublishAllDrafts.js";
 import {
-  PendingCommentRow,
-  usePendingComments,
-} from "../documents/PendingComments.js";
+  DocumentTable,
+  DocumentTableFrame,
+  DocumentTableRow,
+  documentSortValues,
+} from "./DocumentTable.js";
 
-const collections = [
-  { id: "all-documents", label: "All documents" },
-  { id: "my-documents", label: "My documents" },
-  { id: "recent", label: "Recently changed" },
-  ...AVAILABLE_DOCUMENT_TYPES.map((type) => ({
-    id: type,
-    label: {
-      component: "Components",
-      definition: "Definitions",
-      document_spec: "Style guides",
-      component_summary: "Component Summaries",
-      protocol: "Protocols",
-      guide: "Guides",
-    }[type],
-  })),
+const documentViews = [
+  { id: "all-documents", label: "All documents", href: "/documents" },
+  {
+    id: "my-documents",
+    label: "My documents",
+    href: "/documents?view=my-documents",
+  },
+  { id: "recent", label: "Recently changed", href: "/documents?view=recent" },
 ];
 
-function CollectionIcon({ name }: { name: "home" | "work" | "search" }) {
+type DocumentFilters = {
+  mine: boolean;
+  recent: boolean;
+  type: DocumentTypeData | "";
+};
+
+function readDocumentFilters(params: URLSearchParams): DocumentFilters {
+  const view = params.get("view");
+  const type = params.get("type") ?? view;
+  return {
+    mine: view === "my-documents" || params.get("scope") === "mine",
+    recent: view === "recent",
+    type: DOCUMENT_TYPES.find((value) => value === type) ?? "",
+  };
+}
+
+function CollectionIcon({ name }: { name: "home" | "search" | "filters" }) {
   return (
     <svg
       className="collection-icon"
@@ -68,11 +81,8 @@ function CollectionIcon({ name }: { name: "home" | "work" | "search" }) {
     >
       {name === "home" ? (
         <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z" />
-      ) : name === "work" ? (
-        <>
-          <path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7" />
-          <path d="m16 3 5 5-10 10-6 1 1-6Z" />
-        </>
+      ) : name === "filters" ? (
+        <path d="M4 6h4m4 0h8M8 3v6M4 12h10m4 0h2m-6-3v6M4 18h6m4 0h6m-10-3v6" />
       ) : (
         <>
           <circle cx="10.5" cy="10.5" r="6.5" />
@@ -88,10 +98,14 @@ function LinkArrow() {
 }
 
 function Navigation() {
-  const location = useLocation();
+  const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const currentView =
-    location.pathname === "/documents" ? params.get("view") : null;
+  const { mine, recent } = readDocumentFilters(params);
+  const currentView = recent
+    ? "recent"
+    : mine
+      ? "my-documents"
+      : "all-documents";
   return (
     <aside className="collection-navigation">
       <nav aria-label="Collections">
@@ -99,28 +113,18 @@ function Navigation() {
           <CollectionIcon name="home" />
           Home
         </NavLink>
-        <NavLink to="/work">
-          <CollectionIcon name="work" />
-          Your work
-        </NavLink>
         <p className="eyebrow">Documents</p>
-        {collections.slice(1, 3).map((c) => (
+        {documentViews.map(({ id, label, href }) => (
           <Link
-            key={c.id}
-            to={`/documents?view=${c.id}`}
-            aria-current={currentView === c.id ? "page" : undefined}
+            key={id}
+            to={href}
+            aria-current={
+              pathname === "/documents" && currentView === id
+                ? "page"
+                : undefined
+            }
           >
-            {c.label}
-          </Link>
-        ))}
-        <p className="eyebrow">All docs. by type</p>
-        {collections.slice(3).map((c) => (
-          <Link
-            key={c.id}
-            to={`/documents?view=${c.id}`}
-            aria-current={currentView === c.id ? "page" : undefined}
-          >
-            {c.label}
+            {label}
           </Link>
         ))}
       </nav>
@@ -131,14 +135,10 @@ function Shell({
   title,
   children,
   search = false,
-  subtitle,
-  notice,
 }: {
   title: string;
   children: ReactNode;
   search?: boolean;
-  subtitle?: string;
-  notice?: ReactNode;
 }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -151,19 +151,13 @@ function Shell({
       <Navigation />
       <div className="collection-content">
         <div className="page-heading split-heading collection-heading">
-          <div>
-            <h1>{title}</h1>
-            {subtitle ? (
-              <p className="collection-subtitle">{subtitle}</p>
-            ) : null}
-          </div>
+          <h1>{title}</h1>
           <DocumentEditMenu
             label="New document"
             manualEditTo="/documents/new"
             aiAssistedEditTo="/documents/new/ai"
           />
         </div>
-        {notice}
         {search ? (
           <form
             className="home-search"
@@ -190,7 +184,6 @@ function Shell({
             </button>
           </form>
         ) : null}
-        <OwnershipInvitations />
         {children}
       </div>
     </main>
@@ -263,20 +256,52 @@ function workState(item: WorkSummary) {
   return states[item.reviewStatus] ?? "Open draft for current status";
 }
 
-function WorkRow({
-  item,
-  full,
-  refresh,
-}: {
-  item: WorkSummary;
-  full: boolean;
-  refresh: () => unknown;
-}) {
+function WorkDetailRow({ children }: { children: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={6} className="document-table-detail-cell">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+function workDocument(item: WorkSummary) {
   const target = item.targets.length === 1 ? item.targets[0] : undefined;
   const publishedId =
     item.savedEdit?.documentId ??
     (target?.operation === "update" ? target.id : undefined);
-  const title = publishedId && target ? target.title : item.title;
+  return {
+    title: publishedId && target ? target.title : item.title,
+    href: publishedId ? `/documents/${publishedId}` : item.href,
+    type: item.documentType ?? target?.documentType,
+    publication: item.savedEdit?.publication ?? target?.publication,
+  };
+}
+
+function workTableEntry(
+  item: WorkSummary,
+  key: string,
+  refresh: () => unknown,
+) {
+  const document = workDocument(item);
+  return {
+    key,
+    values: documentSortValues(document, item.updatedAt),
+    content: <WorkRow item={item} document={document} refresh={refresh} />,
+  };
+}
+
+function WorkRow({
+  item,
+  document,
+  refresh,
+}: {
+  item: WorkSummary;
+  document: ReturnType<typeof workDocument>;
+  refresh: () => unknown;
+}) {
+  const { title } = document;
   const discard = useMutation({
     mutationFn: () =>
       item.savedEdit
@@ -297,33 +322,38 @@ function WorkRow({
       void refresh();
     },
   });
+  const discardLabel =
+    item.kind === "saved-edits" ? "Discard edits" : "Delete draft";
+  const status = item.kind === "draft" ? workState(item) : "Last edited";
   return (
-    <DocumentRow
-      title={title}
-      href={publishedId ? `/documents/${publishedId}` : item.href}
-      documentType={item.documentType ?? undefined}
-      description={title !== item.title ? item.title : undefined}
-      badges={[
-        {
-          label: item.label,
-          tone: "draft",
-        },
-      ]}
-      metadata={[
-        item.kind === "draft" ? workState(item) : "Last edited",
-        <SummaryTime value={item.updatedAt} />,
-        "Unpublished",
-        item.targets.length > 1 ? `${item.targets.length} documents` : null,
-      ]}
-      actions={
-        <>
-          <Link className="record-action" to={item.href}>
-            <RecordActionIcon name="edit" />
-            Resume editing
-          </Link>
-          {full ? (
+    <>
+      <DocumentTableRow
+        {...document}
+        titleDetail={title !== item.title ? item.title : undefined}
+        activity={
+          <div className="document-table-work-activity">
+            <Link
+              className="record-badge"
+              data-tone="draft"
+              to={item.href}
+              aria-label="Resume editing"
+              title={`Resume editing: ${item.label}`}
+            >
+              {item.label}
+            </Link>
+            <span className="document-table-work-update" title={status}>
+              <span>{title !== item.title ? item.title : status}</span>
+              {" · "}
+              <SummaryTime value={item.updatedAt} />
+              {item.targets.length > 1
+                ? ` · ${item.targets.length} documents`
+                : null}
+            </span>
             <button
-              className="text-button record-action record-action-delete"
+              className="document-table-discard"
+              type="button"
+              aria-label={discardLabel}
+              title={discardLabel}
               disabled={discard.isPending}
               onClick={() => {
                 if (
@@ -335,16 +365,13 @@ function WorkRow({
               }}
             >
               <RecordActionIcon name="delete" />
-              {item.kind === "saved-edits" ? "Discard edits" : "Delete draft"}
             </button>
-          ) : null}
-        </>
-      }
-    >
-      {full && item.targets.length > 1 ? (
-        <ul className="record-list">
-          {item.targets.map((target) => (
-            <DocumentRow
+          </div>
+        }
+      />
+      {item.targets.length > 1
+        ? item.targets.map((target) => (
+            <DocumentTableRow
               key={target.id}
               title={target.title}
               href={
@@ -352,109 +379,71 @@ function WorkRow({
                   ? `/documents/${target.id}`
                   : item.href
               }
-              documentType={target.documentType ?? undefined}
-              density="compact"
-              metadata={[
+              type={target.documentType}
+              publication={target.publication}
+              activity={
                 target.operation === "create"
                   ? "New document"
-                  : "Draft revision",
-              ]}
+                  : "Draft revision"
+              }
+              nested
             />
-          ))}
-        </ul>
-      ) : null}
+          ))
+        : null}
       {discard.isError ? (
-        <p role="alert">
-          {discard.error.message} Refresh the list and try again.
-        </p>
+        <WorkDetailRow>
+          <p role="alert">
+            {discard.error.message} Refresh the list and try again.
+          </p>
+        </WorkDetailRow>
       ) : null}
-    </DocumentRow>
+    </>
   );
 }
+
 export function WorkSection() {
   const query = useSummary<WorkSummary>(
-    "/home/work?limit=3&filter=all",
+    "/home/work?limit=3&filter=all&order=recent",
     "work",
     true,
   );
+  const drafts = useSummary<WorkSummary>(
+    "/home/work?limit=1&filter=drafts",
+    "publishable-drafts",
+    true,
+  );
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const hasDrafts = drafts.data
+    ? drafts.data.pages.some((page) => page.items.length > 0)
+    : items.some((item) => item.kind === "draft");
+  const refresh = () => Promise.all([query.refetch(), drafts.refetch()]);
   return (
     <section aria-labelledby="work-heading" className="home-section">
-      <div className="section-heading">
-        <h2 id="work-heading">Continue your work</h2>
+      <PublishAllDrafts
+        hasDrafts={hasDrafts}
+        heading={<h2 id="work-heading">Continue your work</h2>}
+      >
+        <QueryState query={query} empty="No unfinished work." />
         {items.length ? (
-          <Link to="/work">
-            All your work
-            <LinkArrow />
-          </Link>
-        ) : null}
-      </div>
-      <QueryState query={query} empty="No unfinished work." />
-      <ul className="record-list">
-        {items.map((item) => (
-          <WorkRow
-            key={`${item.kind}:${item.id}`}
-            item={item}
-            full={false}
-            refresh={query.refetch}
+          <DocumentTableFrame
+            label="Work items"
+            activity
+            rows={items.map((item) =>
+              workTableEntry(item, `${item.kind}:${item.id}`, refresh),
+            )}
           />
-        ))}
-      </ul>
+        ) : null}
+        {query.hasNextPage ? (
+          <button
+            className="secondary"
+            disabled={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+          >
+            {query.isFetchingNextPage ? "Loading…" : "Load more work"}
+          </button>
+        ) : null}
+      </PublishAllDrafts>
     </section>
-  );
-}
-export function PublicationRows({
-  items,
-  recent = true,
-}: {
-  items: PublicationSummary[];
-  recent?: boolean;
-}) {
-  return (
-    <ul className="record-list">
-      {items.map((item) => (
-        <DocumentRow
-          key={item.id}
-          title={item.title}
-          href={`/documents/${item.id}`}
-          documentType={item.documentType}
-          author={recent ? item.actor : item.owner}
-          badges={
-            item.hasSavedEdits ? [{ label: "Saved edits", tone: "draft" }] : []
-          }
-          metadata={
-            recent
-              ? [
-                  item.publishedVersion === 1
-                    ? "New document"
-                    : "Published revision",
-                  <SummaryTime value={item.publishedAt} />,
-                  item.contributor
-                    ? `Contribution by ${item.contributor}`
-                    : null,
-                ]
-              : [
-                  item.pendingRevisionCount
-                    ? `${item.pendingRevisionCount} pending ${item.pendingRevisionCount === 1 ? "revision" : "revisions"}`
-                    : null,
-                  item.openCommentCount
-                    ? `${item.openCommentCount} open ${item.openCommentCount === 1 ? "comment" : "comments"}`
-                    : null,
-                ]
-          }
-          description={recent ? item.changeSummary : undefined}
-          actions={
-            <Link
-              className="record-action"
-              to={`/documents/${item.id}/history`}
-            >
-              <RecordActionIcon name="history" />
-              History
-            </Link>
-          }
-        />
-      ))}
-    </ul>
   );
 }
 
@@ -470,12 +459,6 @@ export function RecentSection() {
     <section className="home-section" aria-labelledby="recent-heading">
       <div className="section-heading">
         <h2 id="recent-heading">Recently changed</h2>
-        {items.length ? (
-          <Link to={`/documents?view=recent&scope=${scope}`}>
-            View all changes
-            <LinkArrow />
-          </Link>
-        ) : null}
       </div>
       <div
         className="segmented-control collection-scope-tabs"
@@ -508,22 +491,42 @@ export function RecentSection() {
             : "No published documents yet."
         }
       />
-      <PublicationRows items={items} />
+      <DocumentTable items={items} alignWithWork />
     </section>
   );
 }
 export function DiscussionSection() {
-  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const query = useSummary<DiscussionSummary>(
     "/home/discussions?limit=3",
     "discussions",
+    true,
   );
+  const close = useMutation({
+    mutationFn: ({
+      documentId,
+      id,
+      rowVersion,
+    }: {
+      documentId: string;
+      id: string;
+      rowVersion: number;
+    }) =>
+      api(`/documents/${documentId}/comments/${id}/close`, {
+        method: "POST",
+        body: JSON.stringify({ rowVersion }),
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["home", "discussions"] }),
+        queryClient.invalidateQueries({ queryKey: ["comments"] }),
+        queryClient.invalidateQueries({ queryKey: ["documents"] }),
+      ]);
+    },
+  });
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section
-      className="home-section discussions-section"
-      aria-labelledby="discussions-heading"
-    >
+    <section className="home-section" aria-labelledby="discussions-heading">
       <div className="section-heading">
         <h2 id="discussions-heading">Your discussions</h2>
       </div>
@@ -531,347 +534,220 @@ export function DiscussionSection() {
         query={query}
         empty="No open discussions on your documents or comments."
       />
-      <ul className="record-list">
-        {items.map((item) => (
-          <CommentCard
-            key={item.id}
-            id={item.id}
-            document={{
-              title: item.documentTitle,
-              href: item.href,
-              documentType: item.documentType,
-            }}
-            author={item.author}
-            createdAt={item.createdAt}
-            metadata={item.relationship}
-            feedback={Boolean(
-              user &&
-              item.authorId &&
-              item.authorId !== user.id &&
-              item.relationship === "On your document",
-            )}
-            body={item.excerpt}
-            disposition="open"
-            quote=""
-            showQuote={false}
-            showStatus={false}
-            density="compact"
-          />
-        ))}
-      </ul>
+      {close.error ? <p role="alert">{close.error.message}</p> : null}
       {items.length ? (
-        <Link to="/work?view=discussions">
-          View all discussions
-          <LinkArrow />
-        </Link>
+        <CommentTable
+          label="Your discussions"
+          rows={items.map((item) => {
+            const {
+              id,
+              documentId,
+              documentTitle,
+              href,
+              author,
+              createdAt,
+              excerpt,
+              close: closeDetails,
+            } = item;
+            return {
+              key: id,
+              values: commentSortValues({
+                documentTitle,
+                author,
+                createdAt,
+                body: excerpt,
+              }),
+              content: (
+                <CommentRow
+                  id={id}
+                  document={{ title: documentTitle, href }}
+                  author={author}
+                  createdAt={createdAt}
+                  body={excerpt}
+                  actions={
+                    closeDetails ? (
+                      <button
+                        type="button"
+                        className="text-button record-action"
+                        disabled={close.isPending}
+                        onClick={() =>
+                          close.mutate({
+                            id,
+                            documentId,
+                            rowVersion: closeDetails.rowVersion,
+                          })
+                        }
+                      >
+                        <RecordActionIcon name="close" />
+                        Close
+                      </button>
+                    ) : null
+                  }
+                />
+              ),
+            };
+          })}
+        />
+      ) : null}
+      {query.hasNextPage ? (
+        <button
+          className="secondary"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {query.isFetchingNextPage ? "Loading…" : "Load more comments"}
+        </button>
       ) : null}
     </section>
   );
 }
 export function HomePage() {
   return (
-    <Shell
-      title="Home"
-      subtitle="Your work and the latest from the community"
-      search
-      notice={
-        <div className="myst-content">
-          <Admonition
-            className="home-public-reminder"
-            kind={AdmonitionKind.important}
-            title="Remember: Nucleus B files are public."
-          >
-            <p>
-              Do not post information that is private or violates any sort of IP
-              or confidentiality agreement.
-            </p>
-          </Admonition>
-        </div>
-      }
-    >
+    <Shell title="Home" search>
+      <RecentSection />
       <WorkSection />
-      <div className="home-lower">
-        <RecentSection />
-        <DiscussionSection />
-      </div>
+      <DiscussionSection />
     </Shell>
   );
-}
-export function WorkPage() {
-  const [params] = useSearchParams();
-  const view =
-    params.get("view") === "discussions"
-      ? "discussions"
-      : params.get("view") === "in-progress"
-        ? "in-progress"
-        : "all";
-  const showWork = view !== "discussions";
-  const showDiscussions = view !== "in-progress";
-  const work = useSummary<WorkSummary>(
-    "/home/work?limit=30&filter=all&order=recent",
-    "work",
-    true,
-  );
-  const drafts = useSummary<WorkSummary>(
-    "/home/work?limit=1&filter=drafts",
-    "publishable-drafts",
-    true,
-  );
-  const discussions = usePendingComments(showDiscussions);
-  const workItems = work.data?.pages.flatMap((page) => page.items) ?? [];
-  const entries = [
-    ...(showWork
-      ? workItems.map((item) => ({
-          kind: "work" as const,
-          item,
-          time: Date.parse(item.updatedAt),
-          key: `work:${item.kind}:${item.id}`,
-        }))
-      : []),
-    ...(showDiscussions
-      ? discussions.items.map((item) => ({
-          kind: "comment" as const,
-          item,
-          time: Date.parse(item.createdAt),
-          key: `comment:${item.id}`,
-        }))
-      : []),
-  ];
-  // With two paginated streams, hold older rows until both streams have reached
-  // that timestamp. Loading more can then append rows without missing newer activity.
-  const boundaries =
-    view === "all"
-      ? [
-          work.hasNextPage && workItems.length
-            ? Date.parse(workItems[workItems.length - 1].updatedAt)
-            : -Infinity,
-          discussions.query.hasNextPage && discussions.items.length
-            ? Date.parse(
-                discussions.items[discussions.items.length - 1].createdAt,
-              )
-            : -Infinity,
-        ]
-      : [];
-  const cutoff = Math.max(-Infinity, ...boundaries);
-  const visible = entries
-    .filter((entry) => entry.time >= cutoff)
-    .sort((a, b) => b.time - a.time || a.key.localeCompare(b.key));
-  const pending =
-    (showWork && work.isPending) ||
-    (showDiscussions && discussions.query.isPending);
-  const error =
-    (showWork && work.isError) ||
-    (showDiscussions && discussions.query.isError);
-  const hasMore =
-    (showWork && work.hasNextPage) ||
-    (showDiscussions && discussions.query.hasNextPage);
-  const loadingMore =
-    work.isFetchingNextPage || discussions.query.isFetchingNextPage;
-  const refreshWork = () => Promise.all([work.refetch(), drafts.refetch()]);
-  const empty =
-    view === "discussions"
-      ? "No open discussions on your documents or comments."
-      : view === "in-progress"
-        ? "No unfinished work."
-        : "No edits in progress or open discussions.";
-  return (
-    <Shell title="Your work">
-      <nav className="segmented-control work-tabs" aria-label="Your work views">
-        {[
-          { id: "all", label: "All", href: "/work" },
-          {
-            id: "in-progress",
-            label: "Edits in progress",
-            href: "/work?view=in-progress&filter=all",
-          },
-          {
-            id: "discussions",
-            label: "Discussions",
-            href: "/work?view=discussions",
-          },
-        ].map((tab) => (
-          <Link
-            key={tab.id}
-            to={tab.href}
-            aria-current={view === tab.id ? "page" : undefined}
-          >
-            {tab.label}
-          </Link>
-        ))}
-      </nav>
-      <section
-        aria-label={
-          view === "all"
-            ? "All work"
-            : view === "in-progress"
-              ? "Edits in progress"
-              : "Discussions"
-        }
-      >
-        <PublishAllDrafts
-          activeCount={
-            drafts.data?.pages[0]?.items.length ??
-            workItems.filter((item) => item.kind === "draft").length
-          }
-          showCount={false}
-        >
-          {showWork ? <QueryState query={work} empty="" /> : null}
-          {showDiscussions ? (
-            <QueryState query={discussions.query} empty="" />
-          ) : null}
-          {showDiscussions && discussions.close.error ? (
-            <p role="alert">{discussions.close.error.message}</p>
-          ) : null}
-          {!pending && !error && !visible.length ? (
-            <p className="section-empty">{empty}</p>
-          ) : null}
-          <ul className="record-list" aria-label="Work items">
-            {visible.map((entry) =>
-              entry.kind === "work" ? (
-                <WorkRow
-                  key={entry.key}
-                  item={entry.item}
-                  full
-                  refresh={refreshWork}
-                />
-              ) : (
-                <PendingCommentRow
-                  key={entry.key}
-                  comment={entry.item}
-                  pending={discussions.close.isPending}
-                  onClose={discussions.close.mutate}
-                />
-              ),
-            )}
-          </ul>
-          {hasMore ? (
-            <button
-              className="button secondary"
-              disabled={loadingMore}
-              onClick={() => {
-                void Promise.all([
-                  ...(showWork && work.hasNextPage
-                    ? [work.fetchNextPage()]
-                    : []),
-                  ...(showDiscussions && discussions.query.hasNextPage
-                    ? [discussions.query.fetchNextPage()]
-                    : []),
-                ]);
-              }}
-            >
-              {loadingMore
-                ? "Loading…"
-                : view === "discussions"
-                  ? "Load more comments"
-                  : view === "in-progress"
-                    ? "Load more work"
-                    : "Load more activity"}
-            </button>
-          ) : null}
-        </PublishAllDrafts>
-      </section>
-    </Shell>
-  );
-}
-function legacyDestination(section: string | undefined) {
-  if (section === "my-drafts") return "/work?view=in-progress&filter=drafts";
-  if (section === "saved-edits")
-    return "/work?view=in-progress&filter=saved-edits";
-  if (section === "pending-comments") return "/work?view=discussions";
-  return null;
 }
 export function DocumentList() {
   const [params, setParams] = useSearchParams();
-  const location = useLocation();
-  const stored = readLocalState().documentLibrary?.activeSection;
-  const explicit = params.has("view") || params.has("q");
-  const selection = params.get("view") ?? (explicit ? "all-documents" : stored);
-  const migrated = legacyDestination(selection);
-  const selected =
-    collections.find((c) => c.id === selection) ?? collections[0];
-  const recent = selected.id === "recent";
-  const scope =
-    selected.id === "my-documents" || (recent && params.get("scope") === "mine")
-      ? "mine"
-      : "all";
+  const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const { mine, recent, type } = readDocumentFilters(params);
+  const hasFilters = mine || recent || Boolean(type);
+  const expanded = filtersOpen ?? hasFilters;
   const q = params.get("q") ?? "";
-  const type = AVAILABLE_DOCUMENT_TYPES.find((t) => t === selected.id);
   const query = useSummary<PublicationSummary>(
-    `/home/publications?limit=30&order=${recent ? "recent" : "library"}&scope=${scope}&q=${encodeURIComponent(q)}${type ? `&type=${type}` : ""}`,
+    `/home/publications?limit=30&order=${recent ? "recent" : "library"}&scope=${mine ? "mine" : "all"}&q=${encodeURIComponent(q)}${type ? `&type=${type}` : ""}`,
     "library",
   );
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  useEffect(() => {
-    if (!migrated)
-      setLocalState("documentLibrary", {
-        activeSection: selected.id as DocumentListSectionId,
-      });
-  }, [selected.id, migrated]);
-  if (migrated) return <Navigate replace to={migrated} />;
-  if (!params.has("view")) {
-    const next = new URLSearchParams(location.search);
-    next.set("view", selected.id);
-    return <Navigate replace to={`/documents?${next}`} />;
+  const view = params.get("view");
+  if (view && ["my-drafts", "saved-edits", "pending-comments"].includes(view))
+    return <Navigate replace to="/" />;
+
+  function setFilters({
+    mine: nextMine = mine,
+    recent: nextRecent = recent,
+    type: nextType = type,
+  }: Partial<DocumentFilters>) {
+    const next = new URLSearchParams(params);
+    if (nextRecent) next.set("view", "recent");
+    else if (nextMine) next.set("view", "my-documents");
+    else next.delete("view");
+    if (nextRecent && nextMine) next.set("scope", "mine");
+    else next.delete("scope");
+    if (nextType) next.set("type", nextType);
+    else next.delete("type");
+    setFiltersOpen(true);
+    setParams(next);
   }
+
+  function setSearch(value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    setParams(next, { replace: true });
+  }
+
   return (
-    <Shell title={selected.label}>
-      <div className="home-search">
-        <label className="search-field">
-          <CollectionIcon name="search" />
-          <span className="sr-only">Search documents</span>
-          <input
-            type="search"
-            maxLength={300}
-            value={q}
-            placeholder="Search documents"
-            onChange={(e) => {
-              const next = new URLSearchParams(params);
-              if (e.target.value) next.set("q", e.target.value);
-              else next.delete("q");
-              setParams(next, { replace: true });
-            }}
-          />
-        </label>
-        {q ? (
+    <Shell title="Documents">
+      <div className="document-search" role="search" aria-label="Documents">
+        <div className="document-search-row">
+          <label className="search-field">
+            <CollectionIcon name="search" />
+            <span className="sr-only">Search documents</span>
+            <input
+              ref={searchInput}
+              type="search"
+              maxLength={300}
+              value={q}
+              placeholder="Search documents"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          {q ? (
+            <button
+              type="button"
+              className="document-search-icon"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => {
+                setSearch("");
+                searchInput.current?.focus();
+              }}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="document-search-icon"
+            aria-label="Search filters"
+            title="Search filters"
+            aria-expanded={expanded}
+            aria-controls="document-search-filters"
+            data-active={hasFilters || undefined}
+            onClick={() => setFiltersOpen(!expanded)}
+          >
+            <CollectionIcon name="filters" />
+          </button>
+        </div>
+        <div
+          id="document-search-filters"
+          className="document-search-filters"
+          role="group"
+          aria-label="Document filters"
+          hidden={!expanded}
+        >
           <button
             className="secondary"
-            onClick={() => {
-              const next = new URLSearchParams(params);
-              next.delete("q");
-              setParams(next);
-            }}
+            type="button"
+            aria-pressed={mine}
+            onClick={() => setFilters({ mine: !mine })}
           >
-            Clear search
+            Mine
           </button>
-        ) : null}
-      </div>
-      {recent ? (
-        <label className="comment-filter">
-          Published changes{" "}
           <select
-            value={scope}
-            onChange={(e) => {
-              const next = new URLSearchParams(params);
-              next.set("scope", e.target.value);
-              setParams(next);
+            aria-label="By type"
+            value={type}
+            data-active={type ? true : undefined}
+            onChange={(event) => {
+              const selectedType = DOCUMENT_TYPES.find(
+                (value) => value === event.target.value,
+              );
+              setFilters({ type: selectedType ?? "" });
             }}
           >
-            <option value="all">All documents</option>
-            <option value="mine">My documents</option>
+            <option value="">By type</option>
+            {DOCUMENT_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {DOCUMENT_TYPE_LABELS[value]}
+              </option>
+            ))}
           </select>
-        </label>
-      ) : null}
+          <button
+            className="secondary"
+            type="button"
+            aria-pressed={recent}
+            onClick={() => setFilters({ recent: !recent })}
+          >
+            Recent changes
+          </button>
+        </div>
+      </div>
       <QueryState
         query={query}
         empty={
           q
             ? `No documents match “${q}”. Edit or clear your search.`
-            : recent && scope === "mine"
-              ? "No published changes in this collection."
+            : hasFilters
+              ? "No documents match these filters."
               : "No published documents yet."
         }
       />
-      <PublicationRows items={items} recent={recent} />
+      <DocumentTable items={items} />
       {query.hasNextPage ? (
         <button
           className="secondary"

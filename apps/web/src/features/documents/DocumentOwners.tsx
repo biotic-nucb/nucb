@@ -1,80 +1,74 @@
-import { OwnerInviteForm } from "./OwnerInviteForm.js";
-import { Link } from "react-router-dom";
+import { AddOwnerForm } from "./OwnerInviteForm.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useRef, useState } from "react";
 import type {
   DocumentData,
+  DocumentAccessListData,
   DocumentOwnershipData,
-  OwnershipInvitationData,
+  DocumentOwnerCandidateData,
 } from "@nucb/contracts";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.js";
 
-function AcceptInvitation({
-  invitation,
-}: {
-  invitation: OwnershipInvitationData;
-}) {
-  const queryClient = useQueryClient();
-  const accept = useMutation({
-    mutationFn: () =>
-      api(`/ownership-invitations/${invitation.id}/accept`, { method: "POST" }),
-    // Ownership affects every document action and all personal collections.
-    onSuccess: async () => {
-      await queryClient.invalidateQueries();
-    },
-  });
-  return (
-    <div className="notice info ownership-invitation">
-      <p>
-        <strong>{invitation.inviter.displayName}</strong> invited you to co-own{" "}
-        <Link to={`/documents/${invitation.documentId}`}>
-          {invitation.documentTitle}
-        </Link>
-        .
-      </p>
-      <p>
-        Accepting gives you the same permissions as every other owner, including
-        publishing changes and inviting owners.
-      </p>
-      <button
-        className="compact"
-        disabled={accept.isPending}
-        onClick={() => accept.mutate()}
-      >
-        {accept.isPending ? "Accepting…" : "Accept ownership"}
-      </button>
-      {accept.isError ? (
-        <p className="notice error" role="alert">
-          {accept.error.message}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-export function OwnershipInvitations() {
+function EveryoneWithAccess({ documentId }: { documentId: string }) {
   const { user } = useAuth();
-  const invitations = useQuery({
-    queryKey: ["ownership-invitations", user?.id],
-    queryFn: () =>
-      api<{ items: OwnershipInvitationData[] }>("/ownership-invitations"),
-    enabled: !!user,
-    refetchOnWindowFocus: "always",
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const people = useQuery({
+    queryKey: ["document-access", documentId, user?.id],
+    queryFn: ({ signal }) =>
+      api<DocumentAccessListData>(`/documents/${documentId}/owners/everyone`, {
+        signal,
+      }),
+    enabled: open,
+    staleTime: 0,
+    retry: false,
   });
-  if (invitations.isError)
-    return (
-      <p className="notice error" role="alert">
-        Couldn’t load ownership invitations. {invitations.error.message}
-      </p>
-    );
-  if (!invitations.data?.items.length) return null;
   return (
-    <section aria-label="Ownership invitations">
-      <h2>Ownership invitations</h2>
-      {invitations.data.items.map((invitation) => (
-        <AcceptInvitation key={invitation.id} invitation={invitation} />
-      ))}
-    </section>
+    <>
+      <a
+        href={`#${id}`}
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          event.preventDefault();
+          dialog.current?.showModal();
+          setOpen(true);
+        }}
+      >
+        See everyone
+      </a>
+      <dialog
+        id={id}
+        ref={dialog}
+        className="ownership-access-dialog"
+        aria-labelledby={`${id}-heading`}
+        onClose={() => setOpen(false)}
+      >
+        <h2 id={`${id}-heading`}>Everyone with owner access</h2>
+        {people.isPending && <p role="status">Loading people…</p>}
+        {people.isError && (
+          <p className="notice error" role="alert">
+            {people.error.message}
+          </p>
+        )}
+        {!people.isError && people.data && (
+          <ul>
+            {people.data.items.map((person) => (
+              <li key={person.userId}>{person.displayName}</li>
+            ))}
+          </ul>
+        )}
+        <button
+          className="button secondary compact"
+          type="button"
+          autoFocus
+          onClick={() => dialog.current?.close()}
+        >
+          Close
+        </button>
+      </dialog>
+    </>
   );
 }
 
@@ -86,15 +80,22 @@ export function DocumentOwners({ document }: { document: DocumentData }) {
       api<DocumentOwnershipData>(`/documents/${document.id}/owners`),
     refetchOnWindowFocus: "always",
   });
-  const invitations = ownership.data?.invitations ?? [];
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (owner: DocumentOwnerCandidateData) => {
+      const suffix =
+        "groupId" in owner
+          ? `groups/${owner.groupId}`
+          : `users/${owner.userId}`;
+      return api<void>(`/documents/${document.id}/owners/${suffix}`, {
+        method: "DELETE",
+      });
+    },
+    onSuccess: () => client.invalidateQueries(),
+  });
   const owners = ownership.data?.owners ?? document.owners ?? [];
   return (
     <aside className="card ownership-panel" aria-label="Document ownership">
-      {invitations
-        .filter((invitation) => invitation.invitee.userId === user?.id)
-        .map((invitation) => (
-          <AcceptInvitation key={invitation.id} invitation={invitation} />
-        ))}
       <details>
         <summary>Owners</summary>
         {ownership.isPending ? <p>Loading owners…</p> : null}
@@ -104,29 +105,48 @@ export function DocumentOwners({ document }: { document: DocumentData }) {
           </p>
         ) : null}
         <ul>
-          {owners.map((owner) => (
-            <li key={owner.userId}>{owner.displayName}</li>
-          ))}
+          {owners.map((owner) => {
+            const group = "groupId" in owner;
+            return (
+              <li
+                key={group ? `group:${owner.groupId}` : `user:${owner.userId}`}
+              >
+                <span>{owner.displayName}</span>
+                {group && <small> (group)</small>}
+                {!group && owner.pending && <small> (Pending)</small>}
+                {document.canEditDirectly && (
+                  <>
+                    {" "}
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={remove.isPending}
+                      aria-label={
+                        group
+                          ? `Remove group ${owner.displayName}`
+                          : `Remove ${owner.displayName}`
+                      }
+                      onClick={() => remove.mutate(owner)}
+                    >
+                      Remove
+                    </button>
+                  </>
+                )}
+              </li>
+            );
+          })}
+          {document.canEditDirectly && (
+            <li>
+              <EveryoneWithAccess documentId={document.id} />
+            </li>
+          )}
         </ul>
-        {document.canEditDirectly ? (
-          <>
-            <p>All owners can publish changes and invite other owners.</p>
-            <OwnerInviteForm documentId={document.id} />
-            {invitations.length ? (
-              <div>
-                <h3>Pending invitations</h3>
-                <ul>
-                  {invitations.map((invitation) => (
-                    <li key={invitation.id}>
-                      {invitation.invitee.displayName} — invited by{" "}
-                      {invitation.inviter.displayName}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </>
-        ) : null}
+        {remove.isError && (
+          <p className="notice error" role="alert">
+            {remove.error.message}
+          </p>
+        )}
+        {document.canEditDirectly && <AddOwnerForm documentId={document.id} />}
       </details>
     </aside>
   );

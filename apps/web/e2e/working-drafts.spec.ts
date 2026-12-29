@@ -219,6 +219,12 @@ test("the login-free workspace edits the same draft without login or publication
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Sign in/ })).toHaveCount(0);
+  const workTab = page.getByRole("button", {
+    name: /^(Hide|Show) work sidebar$/,
+  });
+  await expect(workTab).toHaveText(">>");
+  await workTab.click();
+  await expect(workTab).toHaveText("<<");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page
     .getByLabel("MyST source")
@@ -296,7 +302,7 @@ test("groups the document header and moves supporting details into Work", async 
       JSON.stringify({ version: 1, appearance: { darkMode: true } }),
     ),
   );
-  await mockWorkingDraft(page);
+  const state = await mockWorkingDraft(page);
   await page.goto(`/documents/${doc}/edit`);
   const header = page.locator(".document-page-header");
   await expect(
@@ -319,16 +325,25 @@ test("groups the document header and moves supporting details into Work", async 
   await expect(
     toolbar.getByRole("group", { name: "Preview views" }),
   ).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: /^Work\b/ })).toBeVisible();
-  expect(
-    (await page.locator(".draft-preview-document").boundingBox())!.y,
-  ).toBeLessThan(350);
+  const workTab = page.getByRole("button", { name: "Hide work sidebar" });
+  await expect(workTab).toHaveText(">>");
+  await expect(
+    toolbar.getByRole("button", { name: "Hide work sidebar" }),
+  ).toHaveCount(0);
+  const previewBounds = (await page
+    .locator(".draft-preview-document")
+    .boundingBox())!;
+  expect(previewBounds.y).toBeLessThan(350);
   const sidebar = page.getByRole("complementary", {
     name: "Document work",
     exact: true,
   });
+  const workBounds = (await workTab.boundingBox())!;
+  const sidebarBounds = (await sidebar.boundingBox())!;
+  expect(workBounds.x).toBeCloseTo(previewBounds.x + previewBounds.width, 0);
+  expect(workBounds.x + workBounds.width).toBeCloseTo(sidebarBounds.x, 0);
   await expect(
-    sidebar.getByRole("region", { name: "Manual agent file sync" }),
+    sidebar.getByRole("region", { name: "Manual agent sync" }),
   ).toHaveCount(0);
   await sidebar.getByText("Draft details", { exact: true }).click();
   await expect(sidebar.locator(".draft-preview-id")).toHaveText(workingDraftId);
@@ -354,38 +369,41 @@ test("groups the document header and moves supporting details into Work", async 
       .getByRole("navigation")
       .getByRole("link", { name: "History", exact: true }),
   ).toHaveCount(0);
-  const controls = toolbar.getByRole("group", {
-    name: "Workspace controls",
+  const syncLink = actions.getByRole("link", {
+    name: "Manual agent sync",
     exact: true,
   });
-  const syncToggle = controls.getByRole("button", {
-    name: "Manual agent file sync",
-    exact: true,
-  });
-  await expect(controls.locator(":scope > :first-child")).toHaveText(
-    "Manual agent file sync",
-  );
-  await expect(controls.locator(":scope > :last-child")).toContainText("Work");
-  const sync = page.getByRole("region", {
-    name: "Manual agent file sync",
-    exact: true,
-  });
-  await expect(sync).toBeHidden();
-  await syncToggle.click();
-  await expect(sync).toBeVisible();
-  await expect(
-    sync.getByRole("button", { name: "Download AI Context", exact: true }),
-  ).toBeEnabled();
-  await syncToggle.click();
-  await expect(sync).toBeHidden();
+  await expect(syncLink).toBeVisible();
+  const publishBounds = (await actions
+    .getByRole("button", { name: "Publish", exact: true })
+    .boundingBox())!;
+  expect((await syncLink.boundingBox())!.y).toBeCloseTo(publishBounds.y);
   await page
     .getByLabel("MyST source", { exact: true })
     .fill("# My document\n\nUnsaved header test.");
   await expect(header.getByRole("status")).toHaveText("Unsaved changes");
-  await header.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(header.getByRole("status")).toHaveText(/Draft saved/);
-  await expect(page.locator(".myst-preview")).not.toContainText(
-    "Updating preview and diagnostics…",
+  await syncLink.click();
+  const leave = page.getByRole("dialog", {
+    name: "Keep your unsaved changes?",
+  });
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByLabel("MyST source")).toContainText(
+    "Unsaved header test.",
+  );
+  expect(state.saves).toHaveLength(0);
+  await syncLink.click();
+  await leave.getByRole("button", { name: "Save draft and continue" }).click();
+  await expect(page).toHaveURL(
+    `/editorial-drafts/${workingDraftId}/manual-agent-sync`,
+  );
+  await expect(
+    page.getByRole("button", { name: "Download AI Context" }),
+  ).toBeEnabled();
+  expect(state.saves).toHaveLength(1);
+  await page.getByRole("link", { name: /Back to draft/ }).click();
+  await expect(page.getByLabel("MyST source")).toContainText(
+    "Unsaved header test.",
   );
   await page.screenshot({
     path: testInfo.outputPath("compact-document-header.png"),
@@ -393,7 +411,7 @@ test("groups the document header and moves supporting details into Work", async 
   });
 });
 
-test("fits the discard dropdown on mobile and keeps file sync beside Work", async ({
+test("keeps the discard dropdown, file sync, and Work tab usable on mobile", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -420,29 +438,130 @@ test("fits the discard dropdown on mobile and keeps file sync beside Work", asyn
   await page.keyboard.press("Escape");
   await expect(discard).toBeFocused();
   await expect(source).toContainText("Unsaved mobile changes.");
-  const controls = header.getByRole("group", {
-    name: "Workspace controls",
+  const actions = header.getByRole("group", {
+    name: "Document actions",
     exact: true,
   });
-  const syncBounds = await controls
-    .getByRole("button", { name: "Manual agent file sync", exact: true })
-    .boundingBox();
-  const workBounds = await controls
-    .getByRole("button", { name: /^Work\b/ })
-    .boundingBox();
-  expect(syncBounds!.x + syncBounds!.width).toBeLessThan(workBounds!.x);
-  expect(syncBounds!.y).toBeCloseTo(workBounds!.y, 0);
+  await expect(
+    actions.getByRole("link", {
+      name: "Manual agent sync",
+      exact: true,
+    }),
+  ).toBeInViewport();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
-  await header.getByRole("button", { name: /^Work\b/ }).click();
+  const workTab = page.getByRole("button", {
+    name: /^(Hide|Show) work sidebar$/,
+  });
+  await workTab.click();
+  await expect(workTab).toHaveText("<<");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath("compact-document-header-mobile.png"),
   });
+  await actions.getByRole("link", { name: "Manual agent sync" }).click();
+  await page
+    .getByRole("dialog", { name: "Keep your unsaved changes?" })
+    .getByRole("button", { name: "Discard and continue" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Manual agent sync", level: 1 }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Upload AI Context" }),
+  ).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
 });
 
-test("keeps published draft status beside Work and feedback last in both modes", async ({
+test("folds the published work sidebar from an edge tab without a toolbar", async ({
+  page,
+}) => {
+  await mockWorkingDraft(page, { hasWork: false });
+  await page.goto(`/documents/${doc}`);
+  const tab = page.getByRole("button", { name: /^(Hide|Show) work sidebar$/ });
+  const sidebar = page.locator("#document-work-sidebar");
+  const body = page.locator(".document-body");
+  await expect(tab).toHaveText(">>");
+  await expect(tab).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".document-workspace-toolbar")).toHaveCount(0);
+  const expandedTab = (await tab.boundingBox())!;
+  const expandedBody = (await body.boundingBox())!;
+  const expandedSidebar = (await sidebar.boundingBox())!;
+  expect(expandedTab.x).toBeCloseTo(expandedBody.x + expandedBody.width, 0);
+  expect(expandedTab.x + expandedTab.width).toBeCloseTo(expandedSidebar.x, 0);
+
+  await tab.focus();
+  await tab.press("Enter");
+  await expect(sidebar).toBeHidden();
+  await expect(tab).toBeFocused();
+  await expect(tab).toHaveText("<<");
+  await expect(tab).toHaveAttribute("aria-expanded", "false");
+  const foldedTab = (await tab.boundingBox())!;
+  const foldedBody = (await body.boundingBox())!;
+  expect(foldedBody.width).toBeGreaterThan(expandedBody.width);
+  expect(foldedTab.x).toBeCloseTo(foldedBody.x + foldedBody.width, 0);
+
+  await page.reload();
+  await expect(tab).toHaveText("<<");
+  await expect(sidebar).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tab.click();
+  await expect(sidebar).toBeVisible();
+  await expect(tab).toHaveText(">>");
+  await expect(tab).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+test("resizes the Work sidebar from the divider and restores its width after folding", async ({
+  page,
+}) => {
+  await mockWorkingDraft(page);
+  await page.goto(`/documents/${doc}/edit`);
+  const grip = page.getByRole("separator", { name: "Resize Work sidebar" });
+  const sidebar = page.locator("#document-work-sidebar");
+  const toggle = page.getByRole("button", {
+    name: /^(Hide|Show) work sidebar$/,
+  });
+  await expect(grip).toHaveText("⋮");
+  await expect(grip).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(toggle).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const bounds = (await grip.boundingBox())!;
+  const startWidth = (await sidebar.boundingBox())!.width;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 96, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(grip).toHaveAttribute("aria-valuenow", String(startWidth + 96));
+  expect((await sidebar.boundingBox())!.width).toBe(startWidth + 96);
+
+  await grip.press("ArrowRight");
+  const adjustedWidth = startWidth + 72;
+  await expect(grip).toHaveAttribute("aria-valuenow", String(adjustedWidth));
+  await toggle.click();
+  await expect(grip).toBeHidden();
+  await expect(sidebar).toBeHidden();
+  const foldedToggle = (await toggle.boundingBox())!;
+  const foldedEditor = (await page
+    .locator(".draft-preview-document")
+    .boundingBox())!;
+  expect(foldedToggle.x).toBeCloseTo(foldedEditor.x + foldedEditor.width, 0);
+  await toggle.click();
+  expect((await sidebar.boundingBox())!.width).toBe(adjustedWidth);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(grip).toBeHidden();
+  await expect(sidebar).toBeVisible();
+  await expect(toggle).toBeInViewport();
+});
+
+test("keeps published draft status visible when Work is folded and feedback last in both modes", async ({
   page,
 }, testInfo) => {
   await mockWorkingDraft(page);
@@ -471,7 +590,7 @@ test("keeps published draft status beside Work and feedback last in both modes",
     "aria-label",
     "Document comments",
   );
-  await toolbar.getByRole("button", { name: /^Work\b/ }).click();
+  await page.getByRole("button", { name: "Hide work sidebar" }).click();
   await expect(sidebar).toBeHidden();
   await expect(status).toBeVisible();
   await page.screenshot({
@@ -494,7 +613,7 @@ test("keeps published draft status beside Work and feedback last in both modes",
     .getByRole("link", { name: "Resume editing your draft", exact: true })
     .click();
   await expect(page.getByLabel("MyST source", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /^Work\b/ }).click();
+  await page.getByRole("button", { name: "Show work sidebar" }).click();
   await expect(sidebar.locator(":scope > :last-child")).toHaveAttribute(
     "aria-label",
     "Preview feedback",

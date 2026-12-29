@@ -417,7 +417,7 @@ export async function createAiDocumentEditDraft(
       currentVersion: draftDocument.currentRevisionNumber,
       createdAt: draftDocument.createdAt.toISOString(),
       updatedAt: draftDocument.updatedAt.toISOString(),
-      canEditDirectly: hasOwner(draftDocument, principal.userId),
+      canEditDirectly: await hasOwner(draftDocument, principal.userId),
     },
     draft: {
       draftId: draft.id,

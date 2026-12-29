@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { InjectOptions } from "fastify";
-import { prisma } from "@nucb/database";
+import { createUserGroup, prisma, updateUserGroup } from "@nucb/database";
 import { buildApp } from "../src/app.js";
 import {
   createDraft,
@@ -19,13 +19,22 @@ import {
 } from "../src/modules/assets/store.js";
 import type { Principal } from "../src/auth/principal.js";
 
+import { sendDocumentInvitationEmail } from "../src/auth/email.js";
+
+vi.mock("../src/auth/email.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/auth/email.js")>()),
+  sendDocumentInvitationEmail: vi.fn(),
+}));
+
 const integration = describe.runIf(process.env.RUN_INTEGRATION === "1");
-integration("equal document owners and invitations", () => {
+integration("equal document owners and access changes", () => {
   const app = buildApp();
   const ids = Array.from({ length: 4 }, () => randomUUID());
   const emails = ids.map((id) => `${id}@ownership.test`);
+  const inviteEmail = `invitee-${randomUUID()}@ownership.test`;
   const cookies: string[] = [];
   const documents: string[] = [];
+  const groups: string[] = [];
   const drafts: string[] = [];
   const assetIds: string[] = [];
   const principal = (index: number): Principal => ({
@@ -55,22 +64,56 @@ integration("equal document owners and invitations", () => {
     documents.push(document.id);
     return document;
   }
-  async function invite(documentId: string, from = 0, to = 1) {
+  async function share(documentId: string, from = 0, to = 1) {
     return request(from, {
       method: "POST",
-      url: `/api/v1/documents/${documentId}/owners/invitations`,
-      payload: { email: emails[to]!.toUpperCase() },
+      url: `/api/v1/documents/${documentId}/owners`,
+      payload: { identifier: emails[to]!.toUpperCase() },
     });
   }
   async function coown(documentId: string) {
-    const invitation = await invite(documentId);
-    expect(invitation.statusCode, invitation.body).toBe(201);
-    const accepted = await request(1, {
-      method: "POST",
-      url: `/api/v1/ownership-invitations/${invitation.json().id}/accept`,
+    const added = await share(documentId);
+    expect(added.statusCode, added.body).toBe(201);
+    return added.json();
+  }
+  async function shareWithGroup(documentId: string) {
+    const nested = await createUserGroup({
+      name: `Nested owners ${randomUUID()}`,
+      userIds: [ids[1]!],
     });
-    expect(accepted.statusCode, accepted.body).toBe(200);
-    return invitation.json();
+    const group = await createUserGroup({
+      name: `Document owners ${randomUUID()}`,
+      userIds: [ids[3]!],
+      groupIds: [nested.id],
+    });
+    groups.push(nested.id, group.id);
+    await updateUserGroup({ id: nested.id }, { groupIds: [group.id] });
+    const grant = (
+      actor: number,
+      payload: { name: string } | { groupId: string },
+    ) =>
+      request(actor, {
+        method: "POST",
+        url: `/api/v1/documents/${documentId}/owners/groups`,
+        payload,
+      });
+    expect((await grant(1, { groupId: group.id })).statusCode).toBe(403);
+    const shared = await grant(0, { name: group.name });
+    expect(shared.statusCode, shared.body).toBe(201);
+    expect(shared.json()).toEqual({
+      groupId: group.id,
+      displayName: group.name,
+    });
+    expect((await grant(1, { groupId: group.id })).statusCode).toBe(201);
+    expect(
+      await prisma.documentGroupOwner.count({ where: { documentId } }),
+    ).toBe(1);
+    expect(
+      await prisma.documentGroupOwner.findFirstOrThrow({
+        where: { documentId },
+      }),
+    ).toMatchObject({ addedBy: ids[0] });
+    return { group, nested };
   }
   beforeAll(async () => {
     setAssetStoreForTests(new MemoryAssetStore());
@@ -97,18 +140,82 @@ integration("equal document owners and invitations", () => {
   });
   afterAll(async () => {
     await app.close();
+    await prisma.accessChangeEmail.deleteMany({
+      where: { recipient: { in: [...emails, inviteEmail] } },
+    });
     await prisma.draft.deleteMany({ where: { id: { in: drafts } } });
     await prisma.assetReference.deleteMany({
       where: { documentId: { in: documents } },
     });
     await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
     await prisma.document.deleteMany({ where: { id: { in: documents } } });
+    await prisma.userGroup.deleteMany({ where: { id: { in: groups } } });
     await prisma.proposalEdit.deleteMany({ where: { createdBy: { in: ids } } });
-    await prisma.user.deleteMany({ where: { id: { in: ids } } });
+    await prisma.user.deleteMany({
+      where: { OR: [{ id: { in: ids } }, { email: inviteEmail }] },
+    });
     setAssetStoreForTests(undefined);
   });
 
-  it("looks up usernames or emails for owners without exposing email addresses or inviting the wrong account", async () => {
+  it("resolves one owner field and lists each effective owner once in name order", async () => {
+    const document = await createDocument();
+    const root = await createUserGroup({
+      name: `Publishing group ${randomUUID()}`,
+      userIds: [ids[1]!],
+    });
+    const child = await createUserGroup({
+      name: "Owner 2",
+      userIds: [ids[0]!, ids[1]!],
+    });
+    groups.push(root.id, child.id);
+    await updateUserGroup({ id: root.id }, { groupIds: [child.id] });
+    await updateUserGroup({ id: child.id }, { groupIds: [root.id] });
+    const owners = `/api/v1/documents/${document.id}/owners`;
+    const add = (identifier: string) =>
+      request(0, { method: "POST", url: owners, payload: { identifier } });
+    const everyone = (actor: number) =>
+      request(actor, { method: "GET", url: `${owners}/everyone` });
+
+    expect((await add("Owner 2")).json().code).toBe("OWNER_TARGET_AMBIGUOUS");
+    const matches = await request(0, {
+      method: "GET",
+      url: `${owners}/candidates?q=Owner%202`,
+    });
+    expect(matches.json().items).toEqual([
+      { userId: ids[2], displayName: "Owner 2" },
+      { groupId: child.id, displayName: child.name },
+    ]);
+    expect((await add(` ${root.name} `)).json()).toEqual({
+      kind: "group",
+      owner: { groupId: root.id, displayName: root.name },
+    });
+    expect((await everyone(2)).statusCode).toBe(403);
+    const byEmail = await add(emails[2]!.toUpperCase());
+    expect(byEmail.statusCode, byEmail.body).toBe(201);
+    expect(byEmail.json()).toMatchObject({
+      kind: "user",
+      owner: { userId: ids[2] },
+    });
+    const byName = await add(" owner   3 ");
+    expect(byName.statusCode, byName.body).toBe(201);
+    expect(byName.json()).toMatchObject({
+      kind: "user",
+      owner: { userId: ids[3] },
+    });
+    expect((await add("missing name")).statusCode).toBe(404);
+
+    const people = await everyone(1);
+    expect(people.statusCode, people.body).toBe(200);
+    expect(people.json()).toEqual({
+      items: ids.map((userId, index) => ({
+        userId,
+        displayName: `Owner ${index}`,
+      })),
+    });
+    expect((await everyone(2)).json()).toEqual(people.json());
+  });
+
+  it("looks up usernames or emails for owners without exposing email addresses or adding the wrong account", async () => {
     const document = await createDocument();
     const username = `Autocomplete-${ids[1]}`;
     await prisma.user.update({
@@ -143,13 +250,13 @@ integration("equal document owners and invitations", () => {
           })
         ).statusCode,
       ).toBe(401);
-      const invited = await request(0, {
+      const added = await request(0, {
         method: "POST",
-        url: `/api/v1/documents/${document.id}/owners/invitations`,
+        url: `/api/v1/documents/${document.id}/owners`,
         payload: { userId: ids[1] },
       });
-      expect(invited.statusCode, invited.body).toBe(201);
-      expect(invited.json().invitee).toEqual({
+      expect(added.statusCode, added.body).toBe(201);
+      expect(added.json().owner).toEqual({
         userId: ids[1],
         displayName: username,
       });
@@ -163,7 +270,7 @@ integration("equal document owners and invitations", () => {
         (
           await request(0, {
             method: "POST",
-            url: `/api/v1/documents/${document.id}/owners/invitations`,
+            url: `/api/v1/documents/${document.id}/owners`,
             payload: { userId: ids[3] },
           })
         ).statusCode,
@@ -175,13 +282,13 @@ integration("equal document owners and invitations", () => {
       expect((await search(emails[3]!)).json().items).toEqual([]);
       const both = await request(0, {
         method: "POST",
-        url: `/api/v1/documents/${document.id}/owners/invitations`,
-        payload: { userId: ids[2], email: emails[1] },
+        url: `/api/v1/documents/${document.id}/owners`,
+        payload: { userId: ids[2], identifier: emails[1] },
       });
       expect(both.statusCode, both.body).toBe(400);
       const empty = await request(0, {
         method: "POST",
-        url: `/api/v1/documents/${document.id}/owners/invitations`,
+        url: `/api/v1/documents/${document.id}/owners`,
         payload: {},
       });
       expect(empty.statusCode).toBe(400);
@@ -206,68 +313,136 @@ integration("equal document owners and invitations", () => {
     }
   });
 
-  it("starts owned and preserves creator attribution through acceptance and invitation chaining", async () => {
+  it("persists an invited owner before signup and activates their existing grant when they register", async () => {
+    const mail = vi
+      .mocked(sendDocumentInvitationEmail)
+      .mockResolvedValue({ status: "sent" });
+    const document = await createDocument();
+    const url = `/api/v1/documents/${document.id}`;
+    const confirm = (actor = 0) =>
+      request(actor, {
+        method: "POST",
+        url: `${url}/owners/invitations`,
+        payload: { email: inviteEmail.toUpperCase() },
+      });
+    const lookup = () =>
+      prisma.user.findUnique({
+        where: { email: inviteEmail },
+        include: { invitation: true },
+      });
+    const start = await request(0, {
+      method: "POST",
+      url: `${url}/owners`,
+      payload: { identifier: inviteEmail },
+    });
+    expect(start.statusCode).toBe(409);
+    expect(start.json().code).toBe("DOCUMENT_INVITE_REQUIRED");
+    expect(await lookup()).toBeNull();
+    expect((await confirm(1)).statusCode).toBe(403);
+    expect(await lookup()).toBeNull();
+    expect(mail).not.toHaveBeenCalled();
+
+    mail.mockRejectedValueOnce(new Error("Test transport failure"));
+    expect((await confirm()).statusCode).toBe(503);
+    const pending = await lookup();
+    expect(pending).toMatchObject({
+      passwordHash: null,
+      invitation: { sentAt: null },
+    });
+    const member = {
+      userId: pending!.id,
+      displayName: pending!.displayName,
+      pending: true,
+    };
+    const owners = () => request(0, { method: "GET", url: `${url}/owners` });
+    const pendingOwners = (await owners()).json().owners;
+    expect(pendingOwners).toContainEqual(member);
+    expect(
+      (
+        await request(0, {
+          method: "DELETE",
+          url: `${url}/owners/users/${ids[0]}`,
+        })
+      ).json().code,
+    ).toBe("LAST_DOCUMENT_OWNER");
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/login",
+          payload: {
+            email: inviteEmail,
+            password: "a unique test password",
+          },
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    const sent = await confirm();
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.json()).toEqual({ kind: "user", owner: member });
+    const token = mail.mock.lastCall?.[2];
+    expect(mail.mock.lastCall?.[4]).toBe(document.id);
+    expect(mail.mock.lastCall?.slice(0, 2)).toEqual([
+      inviteEmail,
+      "Shared document",
+    ]);
+    expect((await lookup())?.invitation?.sentAt).toBeInstanceOf(Date);
+    expect((await confirm()).statusCode).toBe(200);
+    expect(mail).toHaveBeenCalledTimes(2);
+    expect(
+      await prisma.accessChangeEmail.count({
+        where: { resourceId: document.id, recipient: inviteEmail },
+      }),
+    ).toBe(0);
+
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/accept-invitation",
+      payload: {
+        token,
+        displayName: "Registered document owner",
+        password: "a unique test password",
+      },
+    });
+    expect(registered.statusCode, registered.body).toBe(200);
+    expect(registered.json().id).toBe(pending!.id);
+    const cookie = String(registered.headers["set-cookie"]).split(";")[0]!;
+    const liveDoc = await app.inject({
+      method: "GET",
+      url,
+      headers: { cookie },
+    });
+    expect(liveDoc.json().canEditDirectly).toBe(true);
+    expect((await owners()).json().owners).toContainEqual({
+      userId: pending!.id,
+      displayName: "Registered document owner",
+    });
+    expect(
+      await prisma.documentOwner.count({
+        where: { documentId: document.id, userId: pending!.id },
+      }),
+    ).toBe(1);
+  });
+
+  it("grants access immediately, records the grantor once, and preserves document attribution", async () => {
     const document = await createDocument();
     expect(document.owners).toEqual([
       { userId: ids[0], displayName: "Owner 0" },
     ]);
-    const pending = await invite(document.id);
-    expect(pending.statusCode, pending.body).toBe(201);
-    const invitation = pending.json();
-    expect((await invite(document.id)).json().id).toBe(invitation.id);
-    expect(
-      (
-        await request(1, {
-          method: "GET",
-          url: `/api/v1/documents/${document.id}`,
-        })
-      ).json().canEditDirectly,
-    ).toBe(false);
-    expect(
-      (
-        await request(1, {
-          method: "GET",
-          url: "/api/v1/ownership-invitations",
-        })
-      ).json().items,
-    ).toContainEqual(invitation);
-    expect(
-      (
-        await request(2, {
-          method: "GET",
-          url: `/api/v1/documents/${document.id}/owners`,
-        })
-      ).json().invitations,
-    ).toEqual([]);
-    expect(
-      (
-        await request(2, {
-          method: "POST",
-          url: `/api/v1/ownership-invitations/${invitation.id}/accept`,
-        })
-      ).statusCode,
-    ).toBe(404);
-    const accept = () =>
-      request(1, {
-        method: "POST",
-        url: `/api/v1/ownership-invitations/${invitation.id}/accept`,
-      });
-    const accepted = await Promise.all([accept(), accept()]);
-    expect(accepted.map((r) => r.statusCode)).toEqual([200, 200]);
-    expect(accepted[0]!.json().acceptedAt).toBeTruthy();
-    expect(accepted[1]!.json().acceptedAt).toBe(accepted[0]!.json().acceptedAt);
-    const current = (
-      await request(1, {
-        method: "GET",
-        url: `/api/v1/documents/${document.id}`,
-      })
-    ).json();
-    expect(current.canEditDirectly).toBe(true);
-    expect(current.owners.map((o: { userId: string }) => o.userId)).toEqual([
-      ids[0],
-      ids[1],
-    ]);
-    expect(current.owner).toBe("Owner 0, Owner 1");
+    const added = await Promise.all([share(document.id), share(document.id)]);
+    expect(added.map((result) => result.statusCode).sort()).toEqual([201, 409]);
+    const current = await request(1, {
+      method: "GET",
+      url: `/api/v1/documents/${document.id}`,
+    });
+    expect(current.json()).toMatchObject({
+      canEditDirectly: true,
+      owners: [
+        { userId: ids[0], displayName: "Owner 0" },
+        { userId: ids[1], displayName: "Owner 1" },
+      ],
+    });
     expect(
       (await prisma.document.findUniqueOrThrow({ where: { id: document.id } }))
         .createdBy,
@@ -279,22 +454,63 @@ integration("equal document owners and invitations", () => {
         },
       }),
     ).toMatchObject({ addedBy: ids[0] });
-    expect((await invite(document.id, 1, 2)).statusCode).toBe(201);
-    expect((await invite(document.id, 1, 0)).statusCode).toBe(409);
+    expect((await share(document.id, 1, 2)).statusCode).toBe(201);
+    expect((await share(document.id, 1, 0)).statusCode).toBe(409);
+    const details = await request(1, {
+      method: "GET",
+      url: `/api/v1/documents/${document.id}/owners`,
+    });
+    expect(details.json()).not.toHaveProperty("invitations");
     expect(
-      (
-        await request(1, {
-          method: "GET",
-          url: "/api/v1/ownership-invitations",
-        })
-      ).json().items,
-    ).not.toContainEqual(invitation);
+      await prisma.accessChangeEmail.count({
+        where: {
+          resourceId: document.id,
+          recipient: emails[1],
+          kind: "document_added",
+        },
+      }),
+    ).toBe(1);
   });
 
-  it("denies invitations, publishing, review, deletion and uploads to nonowners, including pending invitees", async () => {
+  it("notifies direct grant removals once, skips group grants, and protects the last owner", async () => {
     const document = await createDocument();
-    await invite(document.id);
-    expect((await invite(document.id, 1, 2)).statusCode).toBe(403);
+    const path = `/api/v1/documents/${document.id}/owners`;
+    const remove = (actor: number, suffix: string) =>
+      request(actor, { method: "DELETE", url: `${path}/${suffix}` });
+    expect((await remove(0, `users/${ids[0]}`)).json().code).toBe(
+      "LAST_DOCUMENT_OWNER",
+    );
+    const { group } = await shareWithGroup(document.id);
+    expect((await share(document.id)).statusCode).toBe(201);
+    expect((await remove(2, `users/${ids[1]}`)).statusCode).toBe(403);
+    expect((await remove(0, `users/${ids[1]}`)).statusCode).toBe(204);
+    expect((await remove(0, `users/${ids[1]}`)).statusCode).toBe(204);
+    const stillOwner = await request(1, {
+      method: "GET",
+      url: `/api/v1/documents/${document.id}`,
+    });
+    expect(stillOwner.json().canEditDirectly).toBe(true);
+    expect((await remove(0, `groups/${group.id}`)).statusCode).toBe(204);
+    const noLongerOwner = await request(1, {
+      method: "GET",
+      url: `/api/v1/documents/${document.id}`,
+    });
+    expect(noLongerOwner.json().canEditDirectly).toBe(false);
+    expect(
+      await prisma.accessChangeEmail.findMany({
+        where: { resourceId: document.id },
+        select: { kind: true, recipient: true },
+        orderBy: { id: "asc" },
+      }),
+    ).toEqual([
+      { kind: "document_added", recipient: emails[1] },
+      { kind: "document_removed", recipient: emails[1] },
+    ]);
+  });
+
+  it("denies grants, publishing, review, deletion and uploads to nonowners", async () => {
+    const document = await createDocument();
+    expect((await share(document.id, 1, 2)).statusCode).toBe(403);
     expect(
       (
         await request(1, {
@@ -339,179 +555,244 @@ integration("equal document owners and invitations", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     const unknown = await request(0, {
       method: "POST",
-      url: `/api/v1/documents/${document.id}/owners/invitations`,
-      payload: { email: "missing@ownership.test" },
+      url: `/api/v1/documents/${document.id}/owners`,
+      payload: { identifier: "missing@ownership.test" },
     });
-    expect(unknown.statusCode).toBe(404);
+    expect(unknown.statusCode).toBe(409);
+    expect(unknown.json().code).toBe("DOCUMENT_INVITE_REQUIRED");
     await prisma.user.update({
       where: { id: ids[3] },
       data: { disabledAt: new Date() },
     });
-    expect((await invite(document.id, 0, 3)).statusCode).toBe(404);
+    expect((await share(document.id, 0, 3)).statusCode).toBe(404);
     await prisma.user.update({
       where: { id: ids[3] },
       data: { disabledAt: null },
     });
   });
 
-  it("gives coowners publishing, saved edits, restore, type changes, proposals, comments, uploads and personal collections", async () => {
-    const document = await createDocument();
-    await coown(document.id);
-    const myDocuments = (
-      await request(1, { method: "GET", url: "/api/v1/documents?scope=mine" })
-    ).json();
-    expect(
-      myDocuments.items.some((item: { id: string }) => item.id === document.id),
-    ).toBe(true);
-    const library = (
-      await request(1, {
-        method: "GET",
-        url: "/api/v1/home/publications?scope=mine",
-      })
-    ).json();
-    expect(library.items).toContainEqual(
-      expect.objectContaining({ id: document.id, owner: "Owner 0, Owner 1" }),
-    );
-    const saved = await request(1, {
-      method: "PUT",
-      url: `/api/v1/documents/${document.id}/saved-edits`,
-      payload: {
-        baseRevision: 1,
-        rowVersion: 0,
-        contentMyst: source + "\nSaved\n",
-      },
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
-    const published = await request(1, {
-      method: "PATCH",
-      url: `/api/v1/documents/${document.id}`,
-      payload: {
-        baseRevision: 1,
-        contentMyst: source + "\nPublished\n",
-        documentType: "definition",
-      },
-    });
-    expect(published.statusCode, published.body).toBe(200);
-    expect(published.json()).toMatchObject({
-      canEditDirectly: true,
-      currentVersion: 2,
-      documentType: "definition",
-    });
-    const restored = await request(1, {
-      method: "POST",
-      url: `/api/v1/documents/${document.id}/restore`,
-      payload: { baseRevision: 2, revision: 1 },
-    });
-    expect(restored.statusCode, restored.body).toBe(200);
-    const proposal = await createTrustedChangeProposal({
-      documentId: document.id,
-      baseRevision: 3,
-      contentMyst: source + "\nProposal\n",
-      principal: principal(2),
-    });
-    const review = await request(1, {
-      method: "POST",
-      url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/review`,
-    });
-    expect(review.statusCode, review.body).toBe(200);
-    const reviewData = review.json();
-    const savedReview = await request(1, {
-      method: "PATCH",
-      url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/review`,
-      payload: {
-        reviewBaseRevision: reviewData.reviewBaseRevision,
-        contentMyst: source + "\nProposal\n",
-        dispositions: Object.fromEntries(
-          reviewData.hunks.map((hunk: { id: string }) => [hunk.id, "accepted"]),
+  it.each(["individual", "nested group"] as const)(
+    "gives %s coowners publishing, saved edits, restore, type changes, proposals, comments, uploads and personal collections",
+    async (kind) => {
+      const document = await createDocument();
+      const groupOwner =
+        kind === "nested group" ? await shareWithGroup(document.id) : null;
+      if (!groupOwner) await coown(document.id);
+      else {
+        const details = await request(1, {
+          method: "GET",
+          url: `/api/v1/documents/${document.id}`,
+        });
+        expect(details.json()).toMatchObject({
+          canEditDirectly: true,
+          owners: [
+            { userId: ids[0], displayName: "Owner 0" },
+            {
+              groupId: groupOwner.group.id,
+              displayName: groupOwner.group.name,
+            },
+          ],
+        });
+        expect(
+          (
+            await request(3, {
+              method: "GET",
+              url: `/api/v1/documents/${document.id}`,
+            })
+          ).json().canEditDirectly,
+        ).toBe(true);
+        expect(
+          await prisma.documentOwner.count({
+            where: { documentId: document.id, userId: ids[1] },
+          }),
+        ).toBe(0);
+      }
+      const myDocuments = (
+        await request(1, { method: "GET", url: "/api/v1/documents?scope=mine" })
+      ).json();
+      expect(
+        myDocuments.items.some(
+          (item: { id: string }) => item.id === document.id,
         ),
-        collisionResolutions: {},
-        rowVersion: reviewData.draftRowVersion,
-      },
-    });
-    expect(savedReview.statusCode, savedReview.body).toBe(200);
-    const publishedReview = await request(1, {
-      method: "POST",
-      url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/publish`,
-      payload: {
-        proposalRowVersion: reviewData.proposalRowVersion,
-        draftRowVersion: savedReview.json().rowVersion,
-      },
-    });
-    expect(publishedReview.statusCode, publishedReview.body).toBe(200);
-    const edit = await createProposalEdit(principal(2), {
-      operation: "update",
-      docGuid: document.id,
-    });
-    await stageEditDocument(
-      edit.editGuid,
-      principal(2),
-      Buffer.from(source + "\nProtocol proposal\n"),
-    );
-    const committed = (await commitProposalEdit(
-      edit.editGuid,
-      principal(2),
-    )) as { proposal: { proposalId: string } };
-    const accepted = await acceptProtocolProposal(
-      principal(1),
-      document.id,
-      committed.proposal.proposalId,
-    );
-    expect(accepted.status).toBe("accepted");
-    expect(
-      (
-        await acceptProtocolProposal(
-          principal(0),
-          document.id,
-          committed.proposal.proposalId,
-        )
-      ).status,
-    ).toBe("accepted");
-    const comment = await request(2, {
-      method: "POST",
-      url: `/api/v1/documents/${document.id}/comments`,
-      payload: { body: "Feedback", baseRevision: accepted.document.version },
-    });
-    expect(comment.statusCode, comment.body).toBe(201);
-    const discussions = (
-      await request(1, { method: "GET", url: "/api/v1/home/discussions" })
-    ).json();
-    expect(discussions.items).toContainEqual(
-      expect.objectContaining({
+      ).toBe(true);
+      const library = (
+        await request(1, {
+          method: "GET",
+          url: "/api/v1/home/publications?scope=mine",
+        })
+      ).json();
+      expect(library.items).toContainEqual(
+        expect.objectContaining({
+          id: document.id,
+          owner: `Owner 0, ${groupOwner?.group.name ?? "Owner 1"}`,
+          ownerNames: ["Owner 0", groupOwner?.group.name ?? "Owner 1"],
+        }),
+      );
+      const saved = await request(1, {
+        method: "PUT",
+        url: `/api/v1/documents/${document.id}/saved-edits`,
+        payload: {
+          baseRevision: 1,
+          rowVersion: 0,
+          contentMyst: source + "\nSaved\n",
+        },
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+      const published = await request(1, {
+        method: "PATCH",
+        url: `/api/v1/documents/${document.id}`,
+        payload: {
+          baseRevision: 1,
+          contentMyst: source + "\nPublished\n",
+          documentType: "definition",
+        },
+      });
+      expect(published.statusCode, published.body).toBe(200);
+      expect(published.json()).toMatchObject({
+        canEditDirectly: true,
+        currentVersion: 2,
+        documentType: "definition",
+      });
+      const restored = await request(1, {
+        method: "POST",
+        url: `/api/v1/documents/${document.id}/restore`,
+        payload: { baseRevision: 2, revision: 1 },
+      });
+      expect(restored.statusCode, restored.body).toBe(200);
+      const proposal = await createTrustedChangeProposal({
         documentId: document.id,
-        relationship: "On your document",
-      }),
-    );
-    const pending = (
-      await request(1, { method: "GET", url: "/api/v1/comments/pending" })
-    ).json();
-    expect(pending.items).toContainEqual(
-      expect.objectContaining({ id: comment.json().id, canClose: true }),
-    );
-    const closed = await request(1, {
-      method: "POST",
-      url: `/api/v1/documents/${document.id}/comments/${comment.json().id}/close`,
-      payload: { rowVersion: comment.json().rowVersion },
-    });
-    expect(closed.statusCode, closed.body).toBe(200);
-    const asset = await stageDocumentAsset({
-      docGuid: document.id,
-      principal: principal(1),
-      filename: "test.txt",
-      bytes: Buffer.from("data"),
-    });
-    const stored = await prisma.asset.findFirstOrThrow({
-      where: { canonicalName: asset.name },
-    });
-    assetIds.push(stored.id);
-    expect(stored.createdBy).toBe(ids[1]);
-    const deleted = await request(1, {
-      method: "DELETE",
-      url: `/api/v1/documents/${document.id}`,
-    });
-    expect(deleted.statusCode, deleted.body).toBe(204);
-  });
+        baseRevision: 3,
+        contentMyst: source + "\nProposal\n",
+        principal: principal(2),
+      });
+      const review = await request(1, {
+        method: "POST",
+        url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/review`,
+      });
+      expect(review.statusCode, review.body).toBe(200);
+      const reviewData = review.json();
+      const savedReview = await request(1, {
+        method: "PATCH",
+        url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/review`,
+        payload: {
+          reviewBaseRevision: reviewData.reviewBaseRevision,
+          contentMyst: source + "\nProposal\n",
+          dispositions: Object.fromEntries(
+            reviewData.hunks.map((hunk: { id: string }) => [
+              hunk.id,
+              "accepted",
+            ]),
+          ),
+          collisionResolutions: {},
+          rowVersion: reviewData.draftRowVersion,
+        },
+      });
+      expect(savedReview.statusCode, savedReview.body).toBe(200);
+      const publishedReview = await request(1, {
+        method: "POST",
+        url: `/api/v1/documents/${document.id}/proposals/${proposal.id}/publish`,
+        payload: {
+          proposalRowVersion: reviewData.proposalRowVersion,
+          draftRowVersion: savedReview.json().rowVersion,
+        },
+      });
+      expect(publishedReview.statusCode, publishedReview.body).toBe(200);
+      const edit = await createProposalEdit(principal(2), {
+        operation: "update",
+        docGuid: document.id,
+      });
+      await stageEditDocument(
+        edit.editGuid,
+        principal(2),
+        Buffer.from(source + "\nProtocol proposal\n"),
+      );
+      const committed = (await commitProposalEdit(
+        edit.editGuid,
+        principal(2),
+      )) as { proposal: { proposalId: string } };
+      const accepted = await acceptProtocolProposal(
+        principal(1),
+        document.id,
+        committed.proposal.proposalId,
+      );
+      expect(accepted.status).toBe("accepted");
+      expect(
+        (
+          await acceptProtocolProposal(
+            principal(0),
+            document.id,
+            committed.proposal.proposalId,
+          )
+        ).status,
+      ).toBe("accepted");
+      const comment = await request(2, {
+        method: "POST",
+        url: `/api/v1/documents/${document.id}/comments`,
+        payload: { body: "Feedback", baseRevision: accepted.document.version },
+      });
+      expect(comment.statusCode, comment.body).toBe(201);
+      const discussions = (
+        await request(1, { method: "GET", url: "/api/v1/home/discussions" })
+      ).json();
+      expect(discussions.items).toContainEqual(
+        expect.objectContaining({
+          documentId: document.id,
+          relationship: "On your document",
+        }),
+      );
+      const pending = (
+        await request(1, { method: "GET", url: "/api/v1/comments/pending" })
+      ).json();
+      expect(pending.items).toContainEqual(
+        expect.objectContaining({ id: comment.json().id, canClose: true }),
+      );
+      const closed = await request(1, {
+        method: "POST",
+        url: `/api/v1/documents/${document.id}/comments/${comment.json().id}/close`,
+        payload: { rowVersion: comment.json().rowVersion },
+      });
+      expect(closed.statusCode, closed.body).toBe(200);
+      const asset = await stageDocumentAsset({
+        docGuid: document.id,
+        principal: principal(1),
+        filename: "test.txt",
+        bytes: Buffer.from("data"),
+      });
+      const stored = await prisma.asset.findFirstOrThrow({
+        where: { canonicalName: asset.name },
+      });
+      assetIds.push(stored.id);
+      expect(stored.createdBy).toBe(ids[1]);
+      if (groupOwner) {
+        await updateUserGroup({ id: groupOwner.nested.id }, { userIds: [] });
+        const revoked = await request(1, {
+          method: "GET",
+          url: `/api/v1/documents/${document.id}`,
+        });
+        expect(revoked.json().canEditDirectly).toBe(false);
+        const refused = await request(1, {
+          method: "PATCH",
+          url: `/api/v1/documents/${document.id}`,
+          payload: {
+            baseRevision: accepted.document.version,
+            contentMyst: source + "\nUnauthorized change\n",
+          },
+        });
+        expect(refused.statusCode, refused.body).toBe(403);
+        await updateUserGroup(
+          { id: groupOwner.nested.id },
+          { userIds: [ids[1]!] },
+        );
+      }
+      const deleted = await request(1, {
+        method: "DELETE",
+        url: `/api/v1/documents/${document.id}`,
+      });
+      expect(deleted.statusCode, deleted.body).toBe(204);
+    },
+  );
 
-  it("keeps a contributor’s saved edits usable after they accept ownership", async () => {
+  it("keeps a contributor’s saved edits usable after gaining ownership", async () => {
     const document = await createDocument();
     const edit = await createProposalEdit(principal(1), {
       operation: "update",
@@ -561,79 +842,82 @@ integration("equal document owners and invitations", () => {
     ).toBeNull();
   });
 
-  it("recognizes coowners in MCP draft authorization and publication decisions while keeping drafts private", async () => {
-    const document = await createDocument();
-    const beforeOwnership = await createDraft(principal(1), {
-      instructions: "Existing contributor draft",
-      targets: [{ operation: "update", docGuid: document.id }],
-    });
-    drafts.push(beforeOwnership.draftGuid);
-    const contributorDraft = await prisma.draft.findUniqueOrThrow({
-      where: { id: beforeOwnership.draftGuid },
-      include: { targets: true },
-    });
-    expect((await draftAcceptActions(contributorDraft)).get(document.id)).toBe(
-      "propose",
-    );
-    await coown(document.id);
-    expect((await draftAcceptActions(contributorDraft)).get(document.id)).toBe(
-      "publish",
-    );
-    expect(contributorDraft.targets[0]?.commentPolicy).toBe("proposal_local");
-    const resumed = await createDraft(
-      { ...principal(1), channel: "mcp" },
-      {
-        instructions: "Resume as coowner",
+  it.each(["individual", "nested group"] as const)(
+    "recognizes %s coowners in MCP draft authorization and publication decisions while keeping drafts private",
+    async (kind) => {
+      const grant = kind === "nested group" ? shareWithGroup : coown;
+      const document = await createDocument();
+      const beforeOwnership = await createDraft(principal(1), {
+        instructions: "Existing contributor draft",
         targets: [{ operation: "update", docGuid: document.id }],
-      },
-    );
-    expect(resumed.draftGuid).toBe(contributorDraft.id);
-    expect(
-      await prisma.draftDocumentTarget.findFirst({
-        where: { draftId: resumed.draftGuid, docGuid: document.id },
-        select: { commentPolicy: true },
-      }),
-    ).toEqual({ commentPolicy: "proposal_local" });
-
-    const secondDocument = await createDocument();
-    await coown(secondDocument.id);
-    const draft = await createDraft(
-      { ...principal(1), channel: "mcp" },
-      {
-        instructions: "Start a draft as coowner",
-        targets: [{ operation: "update", docGuid: secondDocument.id }],
-      },
-    );
-    drafts.push(draft.draftGuid);
-    const stored = await prisma.draft.findUniqueOrThrow({
-      where: { id: draft.draftGuid },
-      include: { targets: true },
-    });
-    expect((await draftAcceptActions(stored)).get(secondDocument.id)).toBe(
-      "publish",
-    );
-    expect(stored.targets[0]?.commentPolicy).toBe("owner_merge");
-    await expect(
-      createDraft(
-        { ...principal(2), channel: "mcp" },
+      });
+      drafts.push(beforeOwnership.draftGuid);
+      const contributorDraft = await prisma.draft.findUniqueOrThrow({
+        where: { id: beforeOwnership.draftGuid },
+        include: { targets: true },
+      });
+      expect(
+        (await draftAcceptActions(contributorDraft)).get(document.id),
+      ).toBe("propose");
+      await grant(document.id);
+      expect(
+        (await draftAcceptActions(contributorDraft)).get(document.id),
+      ).toBe("publish");
+      expect(contributorDraft.targets[0]?.commentPolicy).toBe("proposal_local");
+      const resumed = await createDraft(
+        { ...principal(1), channel: "mcp" },
         {
-          instructions: "Unauthorized edit",
+          instructions: "Resume as coowner",
           targets: [{ operation: "update", docGuid: document.id }],
         },
-      ),
-    ).rejects.toMatchObject({ code: "DOCUMENT_OWNER_REQUIRED" });
-    const privateDrafts = (
-      await request(0, {
-        method: "GET",
-        url: `/api/v1/documents/${document.id}/drafts`,
-      })
-    ).json();
-    expect(privateDrafts.items).toEqual([]);
-  });
+      );
+      expect(resumed.draftGuid).toBe(contributorDraft.id);
+      expect(
+        await prisma.draftDocumentTarget.findFirst({
+          where: { draftId: resumed.draftGuid, docGuid: document.id },
+          select: { commentPolicy: true },
+        }),
+      ).toEqual({ commentPolicy: "proposal_local" });
 
-  it("does not infer ownership from a changed creator and will not accept invitations to deleted documents", async () => {
+      const secondDocument = await createDocument();
+      await grant(secondDocument.id);
+      const draft = await createDraft(
+        { ...principal(1), channel: "mcp" },
+        {
+          instructions: "Start a draft as coowner",
+          targets: [{ operation: "update", docGuid: secondDocument.id }],
+        },
+      );
+      drafts.push(draft.draftGuid);
+      const stored = await prisma.draft.findUniqueOrThrow({
+        where: { id: draft.draftGuid },
+        include: { targets: true },
+      });
+      expect((await draftAcceptActions(stored)).get(secondDocument.id)).toBe(
+        "publish",
+      );
+      expect(stored.targets[0]?.commentPolicy).toBe("owner_merge");
+      await expect(
+        createDraft(
+          { ...principal(2), channel: "mcp" },
+          {
+            instructions: "Unauthorized edit",
+            targets: [{ operation: "update", docGuid: document.id }],
+          },
+        ),
+      ).rejects.toMatchObject({ code: "DOCUMENT_OWNER_REQUIRED" });
+      const privateDrafts = (
+        await request(0, {
+          method: "GET",
+          url: `/api/v1/documents/${document.id}/drafts`,
+        })
+      ).json();
+      expect(privateDrafts.items).toEqual([]);
+    },
+  );
+
+  it("does not infer ownership from a changed creator or grant access to deleted documents", async () => {
     const document = await createDocument();
-    const invitation = (await invite(document.id)).json();
     await prisma.document.update({
       where: { id: document.id },
       data: { createdBy: ids[2] },
@@ -662,23 +946,6 @@ integration("equal document owners and invitations", () => {
         })
       ).statusCode,
     ).toBe(204);
-    expect(
-      (
-        await request(1, {
-          method: "POST",
-          url: `/api/v1/ownership-invitations/${invitation.id}/accept`,
-        })
-      ).statusCode,
-    ).toBe(404);
-    expect(
-      (
-        await request(1, {
-          method: "GET",
-          url: "/api/v1/ownership-invitations",
-        })
-      )
-        .json()
-        .items.some((i: { id: string }) => i.id === invitation.id),
-    ).toBe(false);
+    expect((await share(document.id)).statusCode).toBe(404);
   });
 });

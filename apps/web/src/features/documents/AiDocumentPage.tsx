@@ -11,9 +11,10 @@ import {
   type EditorialDraftData,
   type EditorialGuideSummaryData,
 } from "@nucb/contracts";
-import { AgentWorkflowSections } from "../editorial/AgentSetupInstructions.js";
+import { AgentMcpWorkflow } from "../editorial/AgentSetupInstructions.js";
 import { api, mcpUrl, ApiError } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.js";
+import { PublicPostingNotice } from "./PublicPostingNotice.js";
 
 type ListResponse<T> = { items: T[] };
 type UserSummary = { id: string; displayName: string };
@@ -227,6 +228,7 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
           </p>
         </div>
       ) : null}
+      {!editing ? <PublicPostingNotice /> : null}
       {create.isError ? (
         <div className="notice error" role="alert">
           <strong>Unable to create the AI document draft.</strong>
@@ -275,7 +277,7 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
         </div>
       )}
       {!editing && documentType === "agent_decides" ? (
-        <AgentWorkflowSections mcpUrl={mcpUrl()} />
+        <AgentMcpWorkflow mcpUrl={mcpUrl()} />
       ) : null}
     </main>
   );
@@ -313,10 +315,17 @@ function AiDocumentWorkspace({
           <strong>Draft ID:</strong> <code>{draftId}</code>
         </p>
       </div>
-      <AgentWorkflowSections mcpUrl={mcpUrl()} draftId={draftId} />
+      {!editing ? <PublicPostingNotice /> : null}
+      <AgentMcpWorkflow mcpUrl={mcpUrl()} draftId={draftId} />
       <div className="form-actions">
         <Link className="button" to={`/editorial-drafts/${draftId}/preview`}>
           Open draft preview
+        </Link>
+        <Link
+          className="button secondary"
+          to={`/editorial-drafts/${draftId}/manual-agent-sync`}
+        >
+          Manual agent sync
         </Link>
       </div>
     </main>

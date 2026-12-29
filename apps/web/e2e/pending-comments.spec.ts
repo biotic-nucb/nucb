@@ -89,7 +89,6 @@ test("reviews pending comments across pages, loads more and closes feedback", as
   page,
 }) => {
   let closed = false;
-  const scopes: string[] = [];
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     let body: unknown = { items: [] };
@@ -100,25 +99,28 @@ test("reviews pending comments across pages, loads more and closes feedback", as
         email: "demoauthor@example.com",
         emailVerified: true,
       };
-    else if (url.pathname.endsWith("/comments/pending")) {
-      scopes.push(url.searchParams.get("scope")!);
+    else if (url.pathname.endsWith("/home/discussions")) {
       const secondPage = url.searchParams.has("cursor");
+      const id = secondPage
+        ? "00000000-0000-4000-8000-000000000003"
+        : commentId;
       body = {
         items: closed
           ? []
           : [
               {
-                ...comment,
-                id: secondPage
-                  ? "00000000-0000-4000-8000-000000000003"
-                  : commentId,
-                body: secondPage ? "Clarify these conventions." : comment.body,
-                document: {
-                  id: docGuid,
-                  title: "Definition style guide",
-                  documentType: "document_spec",
-                },
-                canClose: true,
+                id,
+                documentId: docGuid,
+                documentTitle: "Definition style guide",
+                author: comment.author,
+                authorId,
+                excerpt: secondPage
+                  ? "Clarify these conventions."
+                  : comment.body,
+                relationship: "Your comment",
+                createdAt: comment.createdAt,
+                href: `/documents/${docGuid}#comment-${id}`,
+                close: { rowVersion: 1 },
               },
             ],
         nextCursor: !closed && !secondPage ? commentId : null,
@@ -133,8 +135,10 @@ test("reviews pending comments across pages, loads more and closes feedback", as
       body: JSON.stringify(body),
     });
   });
-  await page.goto("/work?view=discussions");
-  await expect(page.getByRole("heading", { name: "Your work" })).toBeVisible();
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Home", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(comment.body, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Definition style guide" }),
@@ -142,10 +146,9 @@ test("reviews pending comments across pages, loads more and closes feedback", as
   await expect(
     page.getByRole("combobox", { name: "Comment collection" }),
   ).toHaveCount(0);
-  await expect.poll(() => scopes.at(-1)).toBe("mine");
   await expect(
     page.getByRole("button", { name: "Publish all drafts", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page
     .getByRole("button", { name: "Load more comments", exact: true })
     .click();

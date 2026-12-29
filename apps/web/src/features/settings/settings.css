@@ -1,39 +1,31 @@
-.settings-menu {
-  position: relative;
-}
 .settings-trigger.button {
   width: 2rem;
   padding: 0.35rem;
 }
-.settings-trigger[aria-expanded="true"] {
+.settings-trigger.button[aria-current="page"] {
   color: var(--brand-dark);
   background: var(--brand-soft);
 }
-.settings-dropdown {
-  position: absolute;
-  top: calc(100% + 0.6rem);
-  right: 0;
-  z-index: 10;
-  width: 14rem;
-  max-width: calc(100vw - 2rem);
-  padding: 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 15%);
-  font-size: 0.85rem;
-  font-weight: 500;
+.settings-page,
+.settings-section {
+  display: grid;
+  gap: 1rem;
 }
-.settings-heading {
-  margin: 0 0 0.8rem;
-  font-weight: 700;
+.settings-page :is(h1, h2, h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.settings-section {
+  scroll-margin-top: 6rem;
 }
 .settings-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+.settings-page small {
+  color: var(--muted);
 }
 .theme-switch {
   flex: 0 0 auto;

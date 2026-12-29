@@ -3,6 +3,7 @@
 # Use SES or SMTP. For SES on AWS, use the address from the ses_email_from Terraform output.
 export PROBLEM_REPORT_EMAIL="" # Put the inbox that should receive production problem reports here.
 export SES_EMAIL_FROM="" # Put the verified production SES sender here when using SES.
+export NUCB_EMAIL_CHECK_TO="" # Optional operator inbox for the daily production SES email check.
 export SMTP_HOST="" # Put the production SMTP server here when using SMTP.
 export SMTP_PORT="587" # Put the SMTP port here.
 export SMTP_SECURE="false" # Put true here for implicit TLS.

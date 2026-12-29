@@ -39,10 +39,11 @@ test.beforeEach(async ({ page, context }) => {
               id: "00000000-0000-4000-8000-000000000010",
               slug: "seed-germination-protocol",
               title: "Seed germination protocol",
-              owner: "demoauthor",
+              owner: "demoauthor, Ramos, Alex, Curators",
+              ownerNames: ["demoauthor", "Ramos, Alex", "Curators"],
               documentType: "component",
               currentVersion: 3,
-              updatedAt: "2026-08-14T20:00:00.000Z",
+              publishedAt: "2026-08-14T20:00:00.000Z",
               pendingRevisionCount: 2,
               openCommentCount: 4,
             },
@@ -61,27 +62,61 @@ test("lists documents and opens the streamlined new-document form", async ({
   const navigation = page.getByRole("navigation", { name: "Collections" });
   await expect(
     navigation.getByRole("link", { name: "All documents", exact: true }),
-  ).toHaveCount(0);
+  ).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link")).toHaveText([
+    "Home",
+    "All documents",
+    "My documents",
+    "Recently changed",
+  ]);
+  const filters = page.getByRole("button", { name: "Search filters" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
   await expect(
-    navigation.getByText("All docs. by type", { exact: true }),
-  ).toBeVisible();
-  for (const name of ["Components", "Definitions", "Style guides"])
-    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
-  for (const name of ["Component Summaries", "Protocols", "Guides"])
-    await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
-  await expect(page.getByText("Seed germination protocol")).toBeVisible();
-  await expect(
-    page.locator(".document-row").getByText("Component", { exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".document-row .record-author")).toHaveText(
-    "demoauthor",
+    page.getByRole("combobox", { name: "By type" }).locator("option"),
+  ).toHaveText([
+    "By type",
+    "Component",
+    "Component Summary",
+    "Protocol",
+    "Definition",
+    "Guide",
+    "Style guide",
+  ]);
+  await filters.click();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  const table = page.getByRole("table", { name: "Documents" });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Name",
+    "Type",
+    "Owners",
+    "Last publish",
+    "Pending proposals",
+  ]);
+  const row = table
+    .getByRole("row")
+    .filter({ hasText: "Seed germination protocol" });
+  await expect(row.getByRole("rowheader")).toHaveText(
+    "Seed germination protocol",
   );
   await expect(
-    page.getByText("2 pending revisions · 4 open comments"),
+    row.getByRole("cell", { name: "Component", exact: true }),
   ).toBeVisible();
+  await expect(
+    row.getByRole("cell", { name: "demoauthor, Ramos, Alex, ..." }),
+  ).toHaveAttribute("title", "demoauthor, Ramos, Alex, Curators");
+  await expect(row.locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-08-14T20:00:00.000Z",
+  );
+  await expect(row.locator("time")).toHaveText(/ago$/);
+  await expect(row.getByRole("cell", { name: "2", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "New document" }).click();
   await page.getByRole("link", { name: "Manual edit" }).click();
+  const notice = page.getByRole("region", { name: "Public posting reminder" });
+  await expect(notice).toContainText("Do not post information that is private");
+  await expect(notice).toHaveCSS("background-color", "rgb(255, 248, 218)");
   await expect(page.getByLabel("Title")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "New document" }),
@@ -102,13 +137,33 @@ test("lists documents and opens the streamlined new-document form", async ({
   ).toHaveCount(0);
 });
 
-test("filters Definitions and restores the selected collection", async ({
+test("opens the document from its table row or its keyboard-focused name", async ({
   page,
 }) => {
-  await page.route("**/api/v1/home/publications?*", (route) =>
-    route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
+  await page.route(`**/api/v1/documents/${documentId}`, (route) =>
+    route.fulfill({ json: document }),
+  );
+  await page.goto("/documents?view=recent");
+  const table = page.getByRole("table", { name: "Documents" });
+  await table.getByRole("cell", { name: "Component", exact: true }).click();
+  await expect(page).toHaveURL(`/documents/${documentId}`);
+  await page.goBack();
+  const name = table.getByRole("link", { name: "Seed germination protocol" });
+  await name.focus();
+  await name.press("Enter");
+  await expect(page).toHaveURL(`/documents/${documentId}`);
+});
+
+test("restores the document type on reload and from older links", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/home/publications?*", (route) => {
+    if (
+      new URL(route.request().url()).searchParams.get("type") !== "definition"
+    )
+      return route.fallback();
+    return route.fulfill({
+      json: {
         items: [
           {
             id: "doc_N6FTR3K8WA",
@@ -121,29 +176,32 @@ test("filters Definitions and restores the selected collection", async ({
           },
         ],
         nextCursor: null,
-      }),
-    }),
-  );
+      },
+    });
+  });
   await page.goto("/documents");
-  await page.getByRole("link", { name: "Definitions", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Definitions" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Search filters" }).click();
+  const type = page.getByRole("combobox", { name: "By type" });
+  await type.selectOption("definition");
+  await expect(page).toHaveURL("/documents?type=definition");
   await expect(page.getByText("Operating envelope")).toBeVisible();
   await expect(
     page
-      .locator(".document-row")
+      .getByRole("row")
       .filter({ hasText: "Operating envelope" })
-      .getByText("Definition", { exact: true }),
+      .getByRole("cell", { name: "Definition", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Seed germination protocol")).toHaveCount(0);
 
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Definitions" }),
-  ).toBeVisible();
+  await expect(type).toHaveValue("definition");
   await expect(page.getByText("Operating envelope")).toBeVisible();
-  await expect(page.getByText("Seed germination protocol")).toHaveCount(0);
+  await page.goto("/documents?view=definition");
+  await expect(type).toHaveValue("definition");
+  await expect(page.getByText("Operating envelope")).toBeVisible();
+  await type.selectOption("");
+  await expect(page).toHaveURL("/documents");
+  await expect(page.getByText("Seed germination protocol")).toBeVisible();
   await page.goto("/documents/new/ai");
   await expect(page.getByLabel("Document type").locator("option")).toHaveText([
     "Choose a type…",
@@ -160,19 +218,58 @@ test("filters Definitions and restores the selected collection", async ({
   ).toHaveCount(1);
 });
 
-test("switches from My documents to all Components", async ({ page }) => {
+test("combines search, Mine, type, and Recent changes on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/documents?view=my-documents");
-  const allDocumentsRequest = page.waitForRequest(
-    (request) =>
-      new URL(request.url()).pathname === "/api/v1/home/publications" &&
-      new URL(request.url()).searchParams.get("scope") === "all",
-  );
-  await page.getByRole("link", { name: "Components", exact: true }).click();
+  const mine = page.getByRole("button", { name: "Mine", exact: true });
+  const recent = page.getByRole("button", { name: "Recent changes" });
+  const type = page.getByRole("combobox", { name: "By type" });
+  const search = page.getByRole("searchbox", { name: "Search documents" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documents");
+  await expect(mine).toHaveAttribute("aria-pressed", "true");
+  await search.fill("seed test");
+  await type.selectOption("component");
+  const combinedRequest = page.waitForRequest((request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    return (
+      pathname === "/api/v1/home/publications" &&
+      searchParams.get("scope") === "mine" &&
+      searchParams.get("type") === "component" &&
+      searchParams.get("order") === "recent" &&
+      searchParams.get("q") === "seed test"
+    );
+  });
+  await recent.click();
+  await combinedRequest;
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await expect(search).toHaveValue("seed test");
+  expect(
+    await page.evaluate(() => window.document.documentElement.scrollWidth),
+  ).toBe(320);
 
-  await allDocumentsRequest;
-  await expect(
-    page.getByRole("heading", { name: "Components", exact: true }),
-  ).toBeVisible();
+  await page.reload();
+  await expect(mine).toHaveAttribute("aria-pressed", "true");
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await expect(type).toHaveValue("component");
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await page.goBack();
+  await expect(recent).toHaveAttribute("aria-pressed", "false");
+  await expect(search).toHaveValue("seed test");
+
+  await mine.click();
+  await expect(type).toHaveValue("component");
+  await expect(search).toHaveValue("seed test");
+  await expect(mine).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("link", { name: "All documents", exact: true }).click();
+  await expect(page).toHaveURL("/documents");
+  await expect(search).toHaveValue("");
+  await expect(type).toHaveValue("");
+  await expect(mine).toHaveAttribute("aria-pressed", "false");
+  await expect(recent).toHaveAttribute("aria-pressed", "false");
 });
 
 test("lets the agent choose document types without creating a draft", async ({
@@ -263,6 +360,12 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   let agentSubmittedProposal = false;
   let reviewSaved = false;
   let proposalPublished = false;
+
+  await page.route(`**/api/v1/editorial-drafts/${draftId}/preview`, (route) =>
+    route.fulfill({
+      json: { readOnly: false, documents: [{ operation: "create" }] },
+    }),
+  );
 
   await page.route("**/api/v1/editorial-guides", (route) =>
     route.fulfill({
@@ -484,6 +587,8 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await page.goto("/documents");
   await page.getByRole("button", { name: "New document" }).click();
   await page.getByRole("link", { name: "AI-assisted edit" }).click();
+  const notice = page.getByRole("region", { name: "Public posting reminder" });
+  await expect(notice).toContainText("Do not post information that is private");
   await expect(page.getByLabel("Document title")).toHaveCount(0);
   await expect(page.getByLabel("Brief for the agent")).toHaveCount(0);
   await page.getByLabel("Document type").selectOption("component");
@@ -491,6 +596,7 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await expect(
     page.locator(".page-heading").getByText(draftId, { exact: true }),
   ).toBeVisible();
+  await expect(notice).toBeVisible();
   await expect(
     page.getByRole("link", {
       name: "Help setting up your AI agent connection",
@@ -502,14 +608,7 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
       exact: true,
     }),
   });
-  const manualSection = page.locator("details.agent-workflow").filter({
-    has: page.getByRole("heading", {
-      name: "Use manual agent file sync",
-      exact: true,
-    }),
-  });
   await expect(mcpSection).toHaveAttribute("open", "");
-  await expect(manualSection).not.toHaveAttribute("open");
   await expect(
     mcpSection.getByText("Suggested prompt", { exact: true }),
   ).toBeVisible();
@@ -525,8 +624,17 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
     ),
   ).toBeVisible();
 
-  await manualSection.locator(":scope > summary").click();
-  await expect(mcpSection).not.toHaveAttribute("open");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mcpSection.getByRole("button", { name: "Copy MCP prompt" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    await mcpSection.locator("code").textContent(),
+  );
+
+  await page
+    .getByRole("link", { name: "Manual agent sync", exact: true })
+    .click();
+  await expect(page).toHaveURL(`/editorial-drafts/${draftId}/manual-agent-sync`);
+  const manualSection = page.getByRole("region", { name: "Manual agent sync" });
   await expect(
     manualSection.getByRole("heading", { name: "Suggested prompt" }),
   ).toBeVisible();
@@ -536,21 +644,12 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await expect(
     manualSection.locator(".agent-workflow-prompt code"),
   ).toContainText("Keep the main document's filename");
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await manualSection
     .getByRole("button", { name: "Copy manual file sync prompt" })
     .click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     await manualSection.locator(".agent-workflow-prompt code").textContent(),
   );
-  await mcpSection.locator(":scope > summary").click();
-  await expect(manualSection).not.toHaveAttribute("open");
-  await mcpSection.getByRole("button", { name: "Copy MCP prompt" }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    await mcpSection.locator("code").textContent(),
-  );
-  await manualSection.locator(":scope > summary").click();
-  await expect(mcpSection).not.toHaveAttribute("open");
 
   await expect(
     page.getByRole("button", { name: "Download AI Context" }),
@@ -729,6 +828,13 @@ test("creates an AI edit draft from a document", async ({ page }) => {
   let draftCreated = false;
   let draftCreationCount = 0;
   let draftResumeCount = 0;
+  await page.route(
+    "**/api/v1/editorial-drafts/draft_T8VQN2S4WY/preview",
+    (route) =>
+      route.fulfill({
+        json: { readOnly: false, documents: [{ operation: "update" }] },
+      }),
+  );
   await page.route("**/api/v1/editorial-drafts/draft_T8VQN2S4WY", (route) => {
     draftResumeCount++;
     return route.fulfill({
@@ -899,19 +1005,20 @@ test("creates an AI edit draft from a document", async ({ page }) => {
   expect(draftCreationCount).toBe(1);
   await page.getByRole("link", { name: /Back to document/ }).click();
   await page.getByRole("link", { name: /All documents/ }).click();
-  await page.getByRole("link", { name: "Your work", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Your work", exact: true }),
+    page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Seed germination protocol", exact: true }),
-  ).toBeVisible();
+  const work = page.getByRole("region", { name: "Continue your work" });
+  const documentLink = work.getByRole("link", {
+    name: "Seed germination protocol",
+    exact: true,
+  });
+  await expect(documentLink).toBeVisible();
   await expect(
     page.getByText("No pending drafts", { exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole("link", { name: "Seed germination protocol", exact: true })
-    .click();
+  await documentLink.click();
   await page.getByRole("button", { name: "Edit document" }).click();
   await page.getByRole("link", { name: "AI-assisted edit" }).click();
   await expect(
@@ -920,17 +1027,31 @@ test("creates an AI edit draft from a document", async ({ page }) => {
     }),
   ).toBeVisible();
   const mcpSection = page.locator("details.agent-workflow").first();
-  const manualSection = page.locator("details.agent-workflow").last();
   await expect(mcpSection.locator("details")).toHaveCount(0);
   await expect(
     mcpSection.getByRole("button", { name: "Copy MCP prompt" }),
   ).toBeVisible();
-  await manualSection.locator(":scope > summary").click();
+  const savedMcpPreference = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("nucb.local-state") ?? "null")
+          ?.aiAgentWorkflow?.mcpExpanded,
+    );
+  await mcpSection.locator(":scope > summary").click();
+  await expect.poll(savedMcpPreference).toBe(false);
+  await page.reload();
   await expect(mcpSection).not.toHaveAttribute("open");
-  await expect(manualSection).toHaveAttribute("open", "");
+  await mcpSection.locator(":scope > summary").click();
+  await expect.poll(savedMcpPreference).toBe(true);
   await expect(
     page.getByRole("link", { name: "Open draft preview" }),
   ).toHaveAttribute("href", "/editorial-drafts/draft_T8VQN2S4WY/preview");
+  await page
+    .getByRole("link", { name: "Manual agent sync", exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    "/editorial-drafts/draft_T8VQN2S4WY/manual-agent-sync",
+  );
   const contextEndpoint =
     "**/api/v1/editorial-drafts/draft_T8VQN2S4WY/ai-context";
   let uploadAttempts = 0;
@@ -1014,22 +1135,15 @@ test("creates an AI edit draft from a document", async ({ page }) => {
   ).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  // Browser preferences and the selected draft survive a reload.
   await page.reload();
-  await expect(manualSection).toHaveAttribute("open", "");
-  await expect(mcpSection).not.toHaveAttribute("open");
   await expect(
     page.getByRole("button", { name: "Download AI Context" }),
   ).toBeVisible();
-  await mcpSection.locator(":scope > summary").click();
-  await expect(
-    mcpSection.getByRole("button", { name: "Copy MCP prompt" }),
-  ).toBeVisible();
-  await expect(manualSection).not.toHaveAttribute("open");
-  // The selected accordion panel also survives a reload.
-  await page.reload();
+  await page.goBack();
   await expect(mcpSection).toHaveAttribute("open", "");
-  await expect(manualSection).not.toHaveAttribute("open");
+  await expect(
+    page.getByRole("link", { name: "Manual agent sync", exact: true }),
+  ).toBeVisible();
   expect(draftCreationCount).toBe(2);
   expect(draftResumeCount).toBeGreaterThanOrEqual(2);
 
@@ -1184,19 +1298,21 @@ test("shows proposed changes for a style guide to any signed-in user", async ({
   );
 });
 
-test("remembers the selected document collection after a reload", async ({
+test("restores the Recent changes filter from the sidebar URL after a reload", async ({
   page,
 }) => {
   await page.goto("/documents");
-  await page.getByRole("link", { name: "Components", exact: true }).click();
-
-  await expect(page.getByRole("heading", { name: "Components" })).toBeVisible();
+  const link = page.getByRole("link", {
+    name: "Recently changed",
+    exact: true,
+  });
+  await link.click();
+  await expect(page).toHaveURL("/documents?view=recent");
+  const recent = page.getByRole("button", { name: "Recent changes" });
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
   await page.reload();
-
-  await expect(page.getByRole("heading", { name: "Components" })).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Components", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await expect(link).toHaveAttribute("aria-current", "page");
 });
 
 test("synchronizes independently scrolling panes using source locations", async ({
@@ -1748,9 +1864,7 @@ for (const hasCollision of [false, true])
     }
   });
 
-test("restores a visible collection when a hidden type was saved", async ({
-  page,
-}) => {
+test("starts unfiltered when a legacy type was saved", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
       "nucb.local-state",
@@ -1762,12 +1876,11 @@ test("restores a visible collection when a hidden type was saved", async ({
   });
   await page.goto("/documents");
   await expect(
-    page.getByRole("heading", { name: "All documents", exact: true }),
-  ).toBeVisible();
+    page.getByRole("link", { name: "All documents", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("Seed germination protocol")).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Protocols", exact: true }),
-  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Search filters" }).click();
+  await expect(page.getByRole("combobox", { name: "By type" })).toHaveValue("");
 });
 
 test("shows the current legacy type while editing without a type-change control", async ({

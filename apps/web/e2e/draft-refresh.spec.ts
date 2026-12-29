@@ -419,13 +419,13 @@ test("deletes owned new-document drafts before and after agent edits", async ({
     items = items.filter((draft) => draft.id !== id);
     return route.fulfill({ json: { draftGuid: id, status: "cancelled" } });
   });
-  await page.goto("/work?view=in-progress&filter=drafts");
-  const panel = page.getByRole("region", { name: "In progress" });
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: "Continue your work" });
   await expect(
     panel.getByRole("link", { name: "Resume editing", exact: true }),
   ).toHaveCount(2);
   const waitingRow = panel
-    .getByRole("listitem")
+    .getByRole("row")
     .filter({ hasText: "New document waiting for edits" });
   page.once("dialog", (dialog) => dialog.dismiss());
   await waitingRow
@@ -445,7 +445,7 @@ test("deletes owned new-document drafts before and after agent edits", async ({
   expect(deleted).toEqual([waiting, draftId]);
 });
 
-test("downloads and uploads manual AI context from Review draft", async ({
+test("downloads and uploads AI context on the manual sync page", async ({
   page,
 }) => {
   const state = await mockDraft(page);
@@ -472,14 +472,18 @@ test("downloads and uploads manual AI context from Review draft", async ({
   await page.goto(`/documents/${documentId}`);
   await expect(page.getByLabel("MyST source")).toBeVisible();
   const sync = page.getByRole("region", {
-    name: "Manual agent file sync",
+    name: "Manual agent sync",
     exact: true,
   });
-  await expect(sync).toBeHidden();
+  await expect(sync).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Manual agent file sync", exact: true })
+    .getByRole("link", { name: "Manual agent sync", exact: true })
     .click();
-  await expect(sync).toBeVisible();
+  await expect(page).toHaveURL(`/editorial-drafts/${draftId}/manual-agent-sync`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Manual agent sync" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("MyST source")).toHaveCount(0);
   await expect(sync.locator(".agent-workflow-prompt code")).toContainText(
     `Work on NucleusB draft ${draftId}`,
   );
@@ -511,29 +515,13 @@ test("downloads and uploads manual AI context from Review draft", async ({
   });
   await dialog.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(
-    page.getByText("Offline revision.", { exact: true }),
-  ).toBeVisible();
+  await expect(sync.getByText(/AI context uploaded/)).toBeVisible();
+  await page.getByRole("link", { name: /Back to draft/ }).click();
+  await expect(page).toHaveURL(`/editorial-drafts/${draftId}/preview`);
+  await expect(page.getByLabel("MyST source")).toContainText(
+    "Offline revision.",
+  );
   expect(state.published).toBe(false);
-
-  await page
-    .getByRole("group", { name: "Preview views" })
-    .getByRole("button", { name: "Edit", exact: true })
-    .click();
-  await page
-    .getByRole("textbox", { name: "MyST source" })
-    .fill("# Test document\n\nUnsaved browser edit.");
-  await expect(
-    sync.getByRole("button", { name: "Download AI Context" }),
-  ).toBeDisabled();
-  await expect(
-    sync.getByRole("button", { name: "Upload AI Context", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    sync.getByText(
-      "Save or discard your edits before downloading or uploading AI context.",
-    ),
-  ).toBeVisible();
 });
 
 test("keeps manual file sync available while waiting for the first draft", async ({
@@ -556,44 +544,20 @@ test("keeps manual file sync available while waiting for the first draft", async
       exact: true,
     }),
   ).toBeVisible();
-  const sync = page.getByRole("region", { name: "Manual agent file sync" });
-  const panel = sync.locator("details");
-  await expect(panel).not.toHaveAttribute("open");
-  await expect(
-    sync.getByRole("button", { name: "Download AI Context" }),
-  ).not.toBeVisible();
-  await sync.locator("summary").click();
-  await expect(panel).toHaveAttribute("open");
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("nucb.local-state") ?? "null")
-            ?.draftPreview?.manualFileSyncExpanded,
-      ),
-    )
-    .toBe(true);
+  await page
+    .getByRole("link", { name: "Manual agent sync", exact: true })
+    .click();
+  await expect(page).toHaveURL(`/editorial-drafts/${draftId}/manual-agent-sync`);
   await page.reload();
-  await expect(panel).toHaveAttribute("open");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Manual agent sync" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Download AI Context" }),
   ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Upload AI Context", exact: true }),
   ).toBeEnabled();
-  await sync.locator("summary").click();
-  await expect(panel).not.toHaveAttribute("open");
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("nucb.local-state") ?? "null")
-            ?.draftPreview?.manualFileSyncExpanded,
-      ),
-    )
-    .toBe(false);
-  await page.reload();
-  await expect(panel).not.toHaveAttribute("open");
 });
 
 test("hides manual file sync for a closed draft", async ({ page }) => {
@@ -601,6 +565,14 @@ test("hides manual file sync for a closed draft", async ({ page }) => {
   state.closed = true;
   await page.goto(`/editorial-drafts/${draftId}/preview`);
   await expect(page.locator(".draft-preview-heading h1")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Manual agent sync", exact: true }),
+  ).toHaveCount(0);
+
+  await page.goto(`/editorial-drafts/${draftId}/manual-agent-sync`);
+  await expect(page.getByRole("status")).toHaveText(
+    "Manual agent sync is available for active single-document drafts.",
+  );
   await expect(
     page.getByRole("button", { name: "Download AI Context" }),
   ).toHaveCount(0);

@@ -48,6 +48,7 @@ jobs:
       - run: pnpm --filter @nucb/database exec vitest run src/retire-legacy-seed-account.integration.test.ts src/component-summary-retirement.integration.test.ts
         env:
           RUN_INTEGRATION: "1"
+      - run: pnpm --filter @nucb/database initialize --if-empty
       - run: pnpm --filter @nucb/api exec vitest run test/myst.integration.test.ts
         env:
           RUN_INTEGRATION: "1"

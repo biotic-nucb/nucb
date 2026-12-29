@@ -5,6 +5,7 @@ import {
 import { workspaceOrigin } from "./modules/workspace/access.js";
 import { viewerRoutes } from "./modules/viewers/routes.js";
 import { homeRoutes } from "./modules/home/routes.js";
+import { userGroupRoutes } from "./modules/groups/routes.js";
 import { problemReportRoutes } from "./modules/problems/routes.js";
 import cors from "@fastify/cors";
 import formbody from "@fastify/formbody";
@@ -316,6 +317,7 @@ export function buildApp() {
       api.register(documentRoutes);
       api.register(ownershipRoutes);
       api.register(homeRoutes);
+      api.register(userGroupRoutes);
       api.register(problemReportRoutes);
       api.register(savedEditRoutes);
       api.register(commentRoutes);

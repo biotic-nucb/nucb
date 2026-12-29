@@ -54,7 +54,7 @@ export const LocalStateSchema = {
         mcpSetupExpanded: { type: "boolean" },
         manualExpanded: { type: "boolean" },
       },
-      required: ["mcpExpanded", "manualExpanded"],
+      required: ["mcpExpanded"],
       additionalProperties: false,
     },
   },
@@ -69,15 +69,15 @@ export type LocalState = {
   documentLibrary?: {
     activeSection: DocumentListSectionId;
   };
+  // Accept preferences written before file sync moved to its own page.
   draftPreview?: {
     manualFileSyncExpanded: boolean;
   };
   documentWork?: { expanded: boolean };
   aiAgentWorkflow?: {
     mcpExpanded: boolean;
-    // Accept older saved preferences without resetting the selected workflow.
     mcpSetupExpanded?: boolean;
-    manualExpanded: boolean;
+    manualExpanded?: boolean;
   };
 };
 
@@ -148,12 +148,16 @@ function isLocalState(value: unknown): value is LocalState {
   if (value.aiAgentWorkflow !== undefined) {
     if (!isRecord(value.aiAgentWorkflow)) return false;
     const workflow = value.aiAgentWorkflow;
-    const keys = ["mcpExpanded", "manualExpanded"];
     if (
       Object.keys(workflow).some(
-        (key) => !keys.includes(key) && key !== "mcpSetupExpanded",
+        (key) =>
+          key !== "mcpExpanded" &&
+          key !== "mcpSetupExpanded" &&
+          key !== "manualExpanded",
       ) ||
-      keys.some((key) => typeof workflow[key] !== "boolean") ||
+      typeof workflow.mcpExpanded !== "boolean" ||
+      (workflow.manualExpanded !== undefined &&
+        typeof workflow.manualExpanded !== "boolean") ||
       (workflow.mcpSetupExpanded !== undefined &&
         typeof workflow.mcpSetupExpanded !== "boolean")
     ) {

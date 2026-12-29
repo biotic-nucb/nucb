@@ -107,12 +107,12 @@ export async function publishAllDrafts(
 }
 
 export function PublishAllDrafts({
-  activeCount,
+  hasDrafts,
+  heading,
   children,
-  showCount = true,
 }: {
-  activeCount: number;
-  showCount?: boolean;
+  hasDrafts: boolean;
+  heading: ReactNode;
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -139,15 +139,14 @@ export function PublishAllDrafts({
   });
   const result = publish.data;
   return (
-    <section className="proposals-panel" aria-label="Publish drafts">
-      <div className="section-heading new-document-drafts-heading">
-        <div className="heading-actions">
-          {showCount ? (
-            <span className="comment-count">{activeCount} active</span>
-          ) : null}
+    <>
+      <div className="section-heading">
+        {heading}
+        {hasDrafts || publish.isPending || result ? (
           <button
+            className="button secondary compact"
             type="button"
-            disabled={publish.isPending || activeCount === 0}
+            disabled={publish.isPending || !hasDrafts}
             onClick={() => publish.mutate()}
           >
             {publish.isPending
@@ -156,7 +155,7 @@ export function PublishAllDrafts({
                 : "Publishing…"
               : "Publish all drafts"}
           </button>
-        </div>
+        ) : null}
       </div>
       {publish.isError ? (
         <p className="notice error" role="alert">
@@ -189,6 +188,6 @@ export function PublishAllDrafts({
         </div>
       ) : null}
       {children}
-    </section>
+    </>
   );
 }

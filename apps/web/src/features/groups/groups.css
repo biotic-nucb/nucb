@@ -1,0 +1,47 @@
+.group-page {
+  display: grid;
+  gap: 1rem;
+}
+.group-page :is(h1, h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.group-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.group-form-row input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.group-add-form {
+  display: grid;
+  gap: 0.35rem;
+}
+.group-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.group-page small {
+  color: var(--muted);
+}
+.group-member-name {
+  display: grid;
+  gap: 0.15rem;
+}
+.group-resend-invite {
+  justify-self: start;
+  text-decoration: underline;
+}

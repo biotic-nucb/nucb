@@ -30,8 +30,7 @@
 :root[data-theme="dark"] :is(.comment-composer output, .button.danger-text) {
   background: var(--surface);
 }
-:root[data-theme="dark"]
-  :is(.version-list li, .markdown-editor, .unified-diff) {
+:root[data-theme="dark"] :is(.markdown-editor, .unified-diff) {
   background: var(--surface-soft);
 }
 :root[data-theme="dark"] :is(button:disabled, .button:disabled) {
@@ -117,17 +116,6 @@
 }
 :root[data-theme="dark"] :is(.cm-activeLine, .cm-activeLineGutter) {
   background: rgb(115 151 255 / 10%);
-}
-:root[data-theme="dark"] .myst-content .home-public-reminder {
-  border-left-color: var(--brand);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-:root[data-theme="dark"] .home-public-reminder .myst-admonition-header {
-  background: var(--brand-soft);
-}
-:root[data-theme="dark"] .home-public-reminder .myst-admonition-header-icon {
-  color: var(--brand);
 }
 :root[data-theme="dark"] :is(.myst-content, .hover-card-content) .prose {
   --tw-prose-body: var(--ink);

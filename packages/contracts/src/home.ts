@@ -1,6 +1,11 @@
 import type { DocumentTypeData } from "./index.js";
 
 export type SummaryPage<T> = { items: T[]; nextCursor: string | null };
+export type DocumentPublicationDetails = {
+  ownerNames: string[];
+  publishedAt: string;
+  pendingRevisionCount: number;
+};
 export type WorkSummary = {
   id: string;
   kind: "draft" | "saved-edits";
@@ -16,22 +21,26 @@ export type WorkSummary = {
     title: string;
     operation: string;
     documentType?: DocumentTypeData | null;
+    publication?: DocumentPublicationDetails;
   }>;
-  savedEdit?: { documentId: string; id: string; rowVersion: number };
+  savedEdit?: {
+    documentId: string;
+    id: string;
+    rowVersion: number;
+    publication?: DocumentPublicationDetails;
+  };
 };
-export type PublicationSummary = {
+export type PublicationSummary = DocumentPublicationDetails & {
   id: string;
   title: string;
   documentType: DocumentTypeData;
-  owner: string;
+  owner: string | null;
   currentVersion: number;
   publishedVersion: number;
-  publishedAt: string;
   actor: string | null;
   contributor: string | null;
   changeSummary: string | null;
   openCommentCount: number;
-  pendingRevisionCount: number;
   hasSavedEdits: boolean;
 };
 export type DiscussionSummary = {
@@ -42,7 +51,8 @@ export type DiscussionSummary = {
   author: string;
   authorId: string;
   excerpt: string;
-  relationship: "On your document" | "Your comment";
+  relationship: "On your document" | "Your comment" | "On your draft";
+  close?: { rowVersion: number };
   createdAt: string;
   href: string;
 };

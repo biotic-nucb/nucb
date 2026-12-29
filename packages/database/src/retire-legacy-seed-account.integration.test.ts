@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -49,11 +50,33 @@ integration("retire a legacy seed account in an isolated database", () => {
     const parsed = new URL(process.env.DATABASE_URL!);
     parsed.pathname = `/${name}`;
     url = parsed.toString();
-    execFileSync("pnpm", ["exec", "prisma", "migrate", "deploy"], {
-      cwd: root,
-      env: { ...process.env, DATABASE_URL: url },
-      timeout: 60_000,
-    });
+    const historical = mkdtempSync(join(tmpdir(), "nucb-retire-migrations-"));
+    try {
+      // The historical fixture needs to create the duplicate accounts that existed before username uniqueness.
+      cpSync(join(root, "prisma"), historical, {
+        recursive: true,
+        filter: (source) =>
+          basename(source) !== "20261228030000_unique_usernames",
+      });
+      execFileSync(
+        "pnpm",
+        [
+          "exec",
+          "prisma",
+          "migrate",
+          "deploy",
+          "--schema",
+          join(historical, "schema.prisma"),
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, DATABASE_URL: url },
+          timeout: 60_000,
+        },
+      );
+    } finally {
+      rmSync(historical, { recursive: true, force: true });
+    }
     db = new PrismaClient({ datasourceUrl: url });
   }, 60_000);
   beforeEach(async () => {

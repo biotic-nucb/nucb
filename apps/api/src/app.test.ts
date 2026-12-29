@@ -8,18 +8,8 @@ const database = vi.hoisted(() => ({
   backupCreate: vi.fn(),
   transaction: vi.fn(),
 }));
-vi.mock("@nucb/database", () => ({
-  DOCUMENT_GUID_PATTERN:
-    "^doc_[ABCDEFGHJKMNPQRSTUVWXYZ][ABCDEFGHJKMNPQRSTUVWXYZ123456789]{9}$",
-  DOCUMENT_AUTHORING_GUIDE_ID: "doc_A7KRM3V9WX",
-  DOCUMENT_TYPE_GUIDE_IDS: {
-    component: "doc_C8VQN2S4WY",
-    component_summary: "doc_S9FTR3K6NW",
-    protocol: "doc_P7RDM4X9KA",
-    definition: "doc_F5NKM8R2XA",
-    guide: "doc_G3TYW8N2QC",
-    document_spec: "doc_D6MZK5V7RH",
-  },
+vi.mock("@nucb/database", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nucb/database")>()),
   prisma: {
     $queryRaw: database.queryRaw,
     $transaction: database.transaction,

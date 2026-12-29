@@ -7,6 +7,7 @@ import { prisma } from "@nucb/database";
 import { cleanupStagedAssets } from "./modules/assets/service.js";
 import { cleanupEditorialWorkspaces } from "./modules/editorial/service.js";
 import { cleanupExpiredAuthData } from "./auth/session.js";
+import { deliverAccessChangeEmails } from "./auth/access-change-emails.js";
 import { cleanupExpiredDrafts } from "./modules/protocol/service.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -55,9 +56,24 @@ const cleanAssets = async () => {
 void cleanAssets();
 const assetCleanupTimer = setInterval(cleanAssets, 60 * 60 * 1000);
 assetCleanupTimer.unref();
+let emailDelivery: Promise<void> | undefined;
+const sendAccessNotifications = () => {
+  emailDelivery ??= deliverAccessChangeEmails(app.log)
+    .catch((error) =>
+      app.log.error({ err: error }, "access change email queue failed"),
+    )
+    .finally(() => {
+      emailDelivery = undefined;
+    });
+};
+sendAccessNotifications();
+const accessEmailTimer = setInterval(sendAccessNotifications, 5_000);
+accessEmailTimer.unref();
 const close = async () => {
   clearInterval(assetCleanupTimer);
+  clearInterval(accessEmailTimer);
   await app.close();
+  await emailDelivery;
   await prisma.$disconnect();
   process.exit(0);
 };

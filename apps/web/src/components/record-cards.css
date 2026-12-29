@@ -231,9 +231,6 @@
   background: var(--comment-surface);
   border-color: var(--comment-border);
 }
-.comment-card[data-clickable="true"]:hover {
-  background: var(--comment-hover-surface);
-}
 .comment-card.unanchored {
   border-color: var(--comment-border);
 }
@@ -254,9 +251,6 @@
   align-items: baseline;
   gap: 0.3rem 0.6rem;
   margin-left: 0;
-}
-.comment-card .document-identity-copy > .comment-attribution {
-  margin-top: 0.3rem;
 }
 .comment-card .record-actions:has(form) {
   flex-basis: 100%;

@@ -1,5 +1,5 @@
 import {
-  hasOwner,
+  hasOwnerInGroups,
   isDocumentOwner,
   ownedBy,
   ownershipInclude,
@@ -15,7 +15,7 @@ import {
   ReattachComment,
   UpdateComment,
 } from "@nucb/contracts";
-import { Prisma, prisma } from "@nucb/database";
+import { Prisma, prisma, userGroupIds } from "@nucb/database";
 import {
   createPublishedComment,
   presentPublishedComment as present,
@@ -72,6 +72,7 @@ export async function commentRoutes(app: FastifyInstance) {
     { schema: { querystring: PendingQuery } },
     async (request) => {
       const user = webPrincipal(request);
+      const groupIds = await userGroupIds(user.userId);
       const limit = request.query.limit ?? 50;
       const rows = await prisma.documentComment.findMany({
         where: {
@@ -81,7 +82,7 @@ export async function commentRoutes(app: FastifyInstance) {
             ? {}
             : {
                 OR: [
-                  { document: ownedBy(user.userId) },
+                  { document: ownedBy(user.userId, groupIds) },
                   { createdBy: user.userId },
                 ],
               }),
@@ -113,7 +114,7 @@ export async function commentRoutes(app: FastifyInstance) {
           },
           canClose:
             row.author.id === user.userId ||
-            hasOwner(row.document, user.userId),
+            hasOwnerInGroups(row.document, user.userId, groupIds),
         })),
         nextCursor: rows.length > limit ? rows[limit - 1]!.id : null,
       };

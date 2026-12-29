@@ -1,0 +1,119 @@
+.document-table {
+  min-width: 44rem;
+}
+
+.document-table.with-activity-space {
+  min-width: 54rem;
+}
+
+.document-table :is(th, td) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-table thead th:nth-child(2) {
+  width: 8.25rem;
+}
+
+.document-table thead th:nth-child(3) {
+  width: 19%;
+}
+
+.document-table thead th:nth-child(4) {
+  width: 7rem;
+}
+
+.document-table thead th:nth-child(5) {
+  width: 9rem;
+}
+
+.document-table :is(th, td):nth-child(5) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep Home's document columns aligned. Recently changed leaves this space empty. */
+.document-table thead th:nth-child(6) {
+  width: 13.5rem;
+}
+
+.document-table-name {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.document-table-name a,
+.document-table-name .record-badge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.document-table-name .record-badge {
+  flex: 0 0 auto;
+  max-width: 48%;
+}
+
+.document-table-row[data-nested] .document-table-name {
+  padding-inline-start: 1rem;
+}
+
+.document-table-work-activity {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.document-table-work-activity .record-badge {
+  flex: 0 0 auto;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+
+.document-table-work-activity .record-badge:hover {
+  text-decoration: underline;
+}
+
+.document-table-work-update {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.document-table .document-table-discard {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 1.55rem;
+  min-height: 1.55rem;
+  padding: 0.15rem;
+  place-items: center;
+  border: 0;
+  border-radius: 0.3rem;
+  color: var(--danger);
+  background: transparent;
+}
+
+.document-table .document-table-discard:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.document-table .document-table-discard:disabled {
+  opacity: 0.5;
+}
+
+.document-table .document-table-detail-cell {
+  white-space: normal;
+  text-align: left;
+}
+
+.document-table-detail-cell p[role="alert"] {
+  position: sticky;
+  left: 0.75rem;
+  max-width: 24rem;
+  margin: 0;
+}

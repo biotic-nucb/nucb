@@ -40,7 +40,7 @@ test("redirects a signed-out user to login and returns after authentication", as
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page).toHaveURL("/documents?view=all-documents");
+  await expect(page).toHaveURL("/documents");
   await expect(page.getByText("Ada Lovelace")).toBeVisible();
 });
 
@@ -74,7 +74,7 @@ test("creates an account without requiring email verification", async ({
   );
 
   await page.goto("/signup");
-  await page.getByLabel("Name").fill("Ada Lovelace");
+  await page.getByLabel("Username").fill("Ada Lovelace");
   await page.getByLabel("Email address").fill("ada@example.com");
   await page.getByLabel(/^Password/).fill("correct horse battery staple");
   await page
@@ -84,4 +84,48 @@ test("creates an account without requiring email verification", async ({
 
   await expect(page).toHaveURL("/");
   await expect(page.getByText("Ada Lovelace")).toBeVisible();
+});
+
+test("creates an invited account and opens the shared document", async ({
+  page,
+}) => {
+  const id = "doc_XRM845WSDE";
+  await page.route("**/api/v1/auth/me", (route) =>
+    route.fulfill({ status: 401 }),
+  );
+  await page.route("**/api/v1/auth/accept-invitation", (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      token: "document-signup-token",
+      displayName: user.displayName,
+      password: "correct horse battery staple",
+    });
+    return route.fulfill({ json: user });
+  });
+  await page.route(`**/api/v1/documents/${id}`, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        slug: "apples",
+        title: "Apples",
+        documentType: "component",
+        owner: user.displayName,
+        owners: [{ userId: user.id, displayName: user.displayName }],
+        contentMyst: "# Apples",
+        currentVersion: 1,
+        canEditDirectly: true,
+        updatedAt: "2026-10-24T12:00:00Z",
+      },
+    }),
+  );
+  await page.goto(
+    `/accept-invitation?token=document-signup-token&document=${id}`,
+  );
+  await expect(page.getByText("Document invitation")).toBeVisible();
+  await page.getByLabel("Username").fill(user.displayName);
+  await page.getByLabel(/^Password/).fill("correct horse battery staple");
+  await page
+    .getByLabel("Confirm password")
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(`/documents/${id}`);
 });

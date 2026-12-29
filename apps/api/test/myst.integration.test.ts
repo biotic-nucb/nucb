@@ -36,7 +36,7 @@ integration("PRD-016 publication validation", () => {
     assets: string[] = [];
   const principal = (id = userId): Principal => ({
     userId: id,
-    displayName: "MyST test",
+    displayName: id,
     channel: "web",
     scopes: new Set(),
   });

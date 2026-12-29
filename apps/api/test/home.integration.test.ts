@@ -189,7 +189,22 @@ integration("Work First summaries", () => {
         .map((i) => i.id)
         .sort(),
     ).toEqual([mixed, revision].sort());
-    expect(page.items.some((i) => i.kind === "saved-edits")).toBe(true);
+    const publication = {
+      ownerNames: ["Home user 1"],
+      publishedAt: oldTime.toISOString(),
+      pendingRevisionCount: 0,
+    };
+    expect(
+      page.items.find((i) => i.kind === "saved-edits")?.savedEdit?.publication,
+    ).toEqual(publication);
+    expect(
+      page.items.find((i) => i.id === revision)?.targets[0].publication,
+    ).toEqual(publication);
+    expect(
+      page.items
+        .find((i) => i.id === mixed)
+        ?.targets.find((target) => target.operation === "create")?.publication,
+    ).toBeUndefined();
     expect(page.items.some((i) => excluded.includes(i.id))).toBe(false);
     expect(JSON.stringify(page)).not.toMatch(/SECRET|private instructions/);
     const other = await get<WorkSummary>("/home/work?limit=100", 2);
@@ -289,6 +304,7 @@ integration("Work First summaries", () => {
     expect(page.items[0]).toMatchObject({
       id: first,
       owner: "Home user 0",
+      ownerNames: ["Home user 0"],
       actor: "Home user 2",
       contributor: "Home user 1",
       changeSummary: "Recorded summary",
@@ -390,17 +406,17 @@ integration("Work First summaries", () => {
     );
     expect(page.items.find((i) => i.id === both.id)).toMatchObject({
       relationship: "On your document",
+      close: { rowVersion: both.rowVersion },
       excerpt: "Read this",
       href: `/documents/${mine}#comment-${both.id}`,
     });
-    expect(page.items.find((i) => i.id === authored.id)?.relationship).toBe(
-      "Your comment",
-    );
-    expect(
-      (await get<DiscussionSummary>("/home/discussions?scope=all")).items.some(
-        (i) => i.id === outside.id,
-      ),
-    ).toBe(true);
+    expect(page.items.find((i) => i.id === authored.id)).toMatchObject({
+      relationship: "Your comment",
+      close: { rowVersion: authored.rowVersion },
+    });
+    const all = await get<DiscussionSummary>("/home/discussions?scope=all");
+    expect(all.items.find((i) => i.id === outside.id)).toBeDefined();
+    expect(all.items.find((i) => i.id === outside.id)?.close).toBeUndefined();
     const limited = await get<DiscussionSummary>("/home/discussions?limit=1");
     const rest = await get<DiscussionSummary>(
       `/home/discussions?limit=1&cursor=${limited.nextCursor}`,
@@ -427,6 +443,122 @@ integration("Work First summaries", () => {
       url: "/api/v1/home/work",
     });
     expect(unauthenticated.statusCode).toBe(401);
+  });
+  it("includes accessible open draft discussions in the personal feed and skips inherited copies", async () => {
+    const existing = await document();
+    const newDocument = documentGuid();
+    const working = await draft({
+      candidates: true,
+      targets: [
+        { id: existing, operation: "update" },
+        { id: newDocument, operation: "create" },
+      ],
+    });
+    const foreign = await draft({
+      assigned: 1,
+      candidates: true,
+      targets: [{ id: existing, operation: "update" }],
+    });
+    const expired = await draft({
+      candidates: true,
+      expiresAt: oldTime,
+      targets: [{ id: existing, operation: "update" }],
+    });
+    const committed = await draft({
+      candidates: true,
+      status: "committed",
+      targets: [{ id: existing, operation: "update" }],
+    });
+    const published = await prisma.documentComment.create({
+      data: {
+        documentId: existing,
+        createdBy: users[0],
+        body: "Published feedback",
+        originalAnchor: {},
+        currentAnchor: {},
+        lastReconciledRevision: 1,
+        createdAt: newTime,
+      },
+    });
+    async function previewComment(
+      draftId: string,
+      docGuid = existing,
+      options: {
+        disposition?: string;
+        origin?: string;
+        sourceCommentId?: string;
+      } = {},
+    ) {
+      const target = await prisma.draftDocumentTarget.findUniqueOrThrow({
+        where: { draftId_docGuid: { draftId, docGuid } },
+      });
+      return prisma.draftPreviewComment.create({
+        data: {
+          draftId,
+          targetId: target.id,
+          createdBy: users[0],
+          body: "Draft feedback",
+          originalAnchor: {},
+          currentAnchor: {},
+          lastReconciledRevision: 1,
+          feedbackSequence: 1,
+          createdAt: newTime,
+          ...options,
+        },
+      });
+    }
+    const revisionComment = await previewComment(working);
+    const newComment = await previewComment(working, newDocument);
+    await previewComment(working, existing, { disposition: "closed" });
+    await previewComment(working, existing, {
+      origin: "inherited",
+      sourceCommentId: published.id,
+    });
+    const foreignComment = await previewComment(foreign);
+    await previewComment(expired);
+    await previewComment(committed);
+
+    const ids = (page: SummaryPage<DiscussionSummary>) =>
+      page.items.map((item) => item.id);
+    const page = await get<DiscussionSummary>("/home/discussions?limit=1");
+    const rest = await get<DiscussionSummary>(
+      `/home/discussions?cursor=${page.nextCursor}`,
+    );
+    const combined = [...page.items, ...rest.items];
+    expect(combined.map((item) => item.id)).toEqual(
+      [published.id, revisionComment.id, newComment.id].sort().reverse(),
+    );
+    expect(combined.find((item) => item.id === newComment.id)).toMatchObject({
+      documentTitle: "Candidate title",
+      relationship: "On your draft",
+      excerpt: "Draft feedback",
+      href: `/editorial-drafts/${working}/preview?document=${newDocument}#comment-${newComment.id}`,
+    });
+    expect(
+      ids(
+        await get<DiscussionSummary>("/home/discussions?source=draft"),
+      ).sort(),
+    ).toEqual([revisionComment.id, newComment.id].sort());
+    expect(
+      ids(await get<DiscussionSummary>("/home/discussions?source=draft", 1)),
+    ).toEqual([foreignComment.id]);
+    expect(
+      ids(await get<DiscussionSummary>("/home/discussions?scope=all")),
+    ).toContain(published.id);
+    expect(
+      ids(
+        await get<DiscussionSummary>(
+          "/home/discussions?scope=all&source=draft",
+        ),
+      ),
+    ).toEqual([]);
+    await prisma.document.update({
+      where: { id: existing },
+      data: { deletedAt: new Date() },
+    });
+    expect(
+      ids(await get<DiscussionSummary>("/home/discussions?source=draft")),
+    ).toEqual([newComment.id]);
   });
   it("searches beyond 100 published rows before limiting and continues the complete library", async () => {
     const batch = Array.from({ length: 105 }, (_, index) => ({

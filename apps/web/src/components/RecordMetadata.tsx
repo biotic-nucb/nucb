@@ -25,10 +25,20 @@ export function RecordMetadata({ items }: { items: ReactNode[] }) {
   );
 }
 
-export function RecordTime({ value }: { value: string }) {
+export function RecordTime({
+  value,
+  detail,
+}: {
+  value: string;
+  detail?: string;
+}) {
   const exact = new Date(value).toLocaleString();
   return (
-    <time dateTime={value} title={exact} aria-label={exact}>
+    <time
+      dateTime={value}
+      title={detail ? `${exact}\n${detail}` : exact}
+      aria-label={exact}
+    >
       {formatRelativeTime(value)}
     </time>
   );

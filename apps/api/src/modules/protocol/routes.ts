@@ -1,5 +1,5 @@
 import {
-  hasOwner,
+  hasOwnerInGroups,
   isDocumentOwner,
   ownershipInclude,
 } from "../documents/ownership.js";
@@ -20,7 +20,7 @@ import {
   CommentStateChange,
   CommentWordingChoices,
 } from "@nucb/contracts";
-import { prisma } from "@nucb/database";
+import { prisma, userGroupIds } from "@nucb/database";
 import {
   fail,
   optionalWebIdentity,
@@ -132,14 +132,19 @@ async function readableProtocolAsset(
     if (!optionalWebIdentity(request))
       throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
     const principal = webPrincipal(request);
-    const allowed =
-      asset.createdBy === principal.userId ||
-      asset.references.some(
+    if (asset.createdBy !== principal.userId) {
+      const groupIds = await userGroupIds(principal.userId);
+      const allowed = asset.references.some(
         (reference) =>
           reference.proposal &&
-          hasOwner(reference.proposal.document, principal.userId),
+          hasOwnerInGroups(
+            reference.proposal.document,
+            principal.userId,
+            groupIds,
+          ),
       );
-    if (!allowed) throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
+      if (!allowed) throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
+    }
   }
   return { asset, committed };
 }

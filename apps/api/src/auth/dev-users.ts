@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { Type, type Static } from "@sinclair/typebox";
 import { prisma } from "@nucb/database";
 import { authUser } from "./routes.js";
+import { findActiveUsernameId } from "./identifiers.js";
 import { fail } from "./principal.js";
 import {
   createSession,
@@ -17,17 +18,8 @@ export const devUserSwitchingEnabled = () =>
   !process.env.NUCB_DEPLOYMENT_ENVIRONMENT;
 
 async function switchableUser(name: string) {
-  const users = await prisma.user.findMany({
-    where: {
-      displayName: { equals: name, mode: "insensitive" },
-      disabledAt: null,
-      email: { not: null },
-      passwordHash: { not: null },
-    },
-    take: 2,
-  });
-  // Display names are not unique. Never silently choose between two accounts.
-  return users.length === 1 ? users[0] : null;
+  const id = await findActiveUsernameId(prisma, name);
+  return id ? prisma.user.findUnique({ where: { id } }) : null;
 }
 
 export async function devUserRoutes(app: FastifyInstance) {
@@ -82,7 +74,7 @@ export async function devUserRoutes(app: FastifyInstance) {
       if (!user)
         throw fail(
           "DEV_USER_UNAVAILABLE",
-          "This development account is missing or ambiguous. Exactly one active account with this username is required in your local database.",
+          "This username has no active account in your local database.",
           409,
         );
       const session = await createSession(user.id);

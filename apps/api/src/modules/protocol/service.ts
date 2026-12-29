@@ -34,6 +34,7 @@ import {
   prisma,
   proposalGuid,
   draftGuid,
+  userGroupIds,
 } from "@nucb/database";
 import { Prisma } from "@nucb/database";
 import type { Principal } from "../../auth/principal.js";
@@ -348,7 +349,7 @@ export async function draftAcceptActions(draft: {
               .filter((target) => target.operation === "update")
               .map((target) => target.docGuid),
           },
-          ...ownedBy(draft.assignedTo),
+          ...ownedBy(draft.assignedTo, await userGroupIds(draft.assignedTo)),
         },
         select: { id: true },
       })
@@ -773,7 +774,10 @@ export async function createDraft(
       const owned = await tx.document.count({
         where: {
           id: { in: updateIds },
-          ...ownedBy(principal.userId),
+          ...ownedBy(
+            principal.userId,
+            await userGroupIds(principal.userId, tx),
+          ),
           deletedAt: null,
         },
       });

@@ -1,0 +1,86 @@
+.record-table-frame:has(> .comment-table) {
+  border-color: var(--comment-border);
+  background: var(--comment-surface);
+}
+
+.record-table.comment-table thead th {
+  background: var(--comment-hover-surface);
+}
+
+.record-table.comment-table .record-table-sort:is(:hover, :focus-visible),
+.record-table.comment-table th[aria-sort] .record-table-sort {
+  background: color-mix(
+    in srgb,
+    var(--comment-hover-surface),
+    var(--comment-border) 40%
+  );
+}
+
+.comment-table thead th,
+.record-table .comment-table-row :is(th, td) {
+  border-color: var(--comment-border);
+}
+
+.record-table-row.comment-table-row {
+  background: var(--comment-surface);
+}
+
+.record-table-row.comment-table-row[data-clickable]:is(:hover, :focus-within) {
+  background: var(--comment-hover-surface);
+}
+
+.comment-table {
+  min-width: 35rem;
+}
+
+.comment-table thead th:first-child {
+  width: 23%;
+}
+
+.comment-table thead th:nth-child(3) {
+  width: 18%;
+}
+
+.comment-table thead th:nth-child(4) {
+  width: 7rem;
+}
+
+.comment-table-row :is(th, td) {
+  vertical-align: middle;
+}
+
+.comment-table-row :is(th, td) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-table-row .comment-body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.comment-table-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.comment-table-controls .record-action {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  min-height: 1.65rem;
+  padding: 0.15rem;
+  border-radius: 0.25rem;
+  color: var(--brand-dark);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.comment-table-controls .record-action:hover {
+  background: var(--brand-soft);
+}

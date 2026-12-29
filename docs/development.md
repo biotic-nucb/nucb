@@ -301,31 +301,42 @@ migration before running the updated API.
 
 ## Shared document ownership
 
-Documents have an explicit set of equal owners. Any owner can publish, restore,
-change the document type, review proposals, close comments, upload assets, and
-invite another registered user from the document’s **Owners** panel. The invite
-field looks up usernames and email addresses as you type; select a match to invite
-that account. Lookups are available only to owners, return at most ten usernames,
-and omit existing owners, pending invitees and inactive accounts.
-Invitations appear in the recipient’s Home and on the document. Acceptance is
-required before permissions change. Pending invitations are visible only to
-owners and their recipient; email addresses are not returned in ownership lists.
-Owners still have separate private drafts and saved edits.
+Any owner can publish, restore, change the document type, review proposals,
+close comments, upload assets, and manage ownership from the **Owners** panel.
+Enter a username, email address, or group name to grant access. For an email
+without an account, confirm the invitation to save the owner grant and send an
+account setup link. The owner appears as **Pending** until they register through
+the link. Registration activates the existing grant.
+The **See everyone** link shows a sorted, deduplicated list of people with owner
+access, including direct and nested group members. Group membership changes
+apply to existing grants. Owners can remove a user or group grant as long as at
+least one active owner retains access. Owners keep separate private drafts and
+saved edits.
 
-`document_owners` is the authority source; `documents.created_by` retains creator
-attribution. The migration backfills existing ownership and an insert-only database
-trigger gives every newly created document its initial owner, including documents
-reserved by the draft protocol and seed documents. Changing creator attribution
-does not transfer ownership. Membership records keep who added the owner and when;
-invitation records retain the inviter, recipient, invitation time and acceptance
-time. Retried invitations and concurrent acceptance preserve those records.
+Direct additions and removals of people from documents or groups queue an email
+in the same transaction as the access change. The API delivers queued email in
+the background. Adding or removing a group grants or revokes inherited access
+without sending each member an email. A new account invitation sends one setup
+email that identifies the document or group.
 
-The shared ownership helpers live in `modules/documents/ownership.ts`. Existing
-collaborative style-guide proposal review remains available. Owner removal,
-community governance and voting are not implemented. Future ownership transfers or
-account merges must explicitly update memberships rather than changing the creator.
+`document_owners` and `document_group_owners` store grants and who added them.
+`documents.created_by` retains creator attribution. An insert-only trigger gives
+each new document its initial owner. The direct-access migration converts
+eligible pending document invitations to grants and records when they were
+converted, while preserving invitation history. Conversion does not queue email.
 
-Run `ownership.spec.ts` for the invitation UI and
-`test/ownership.integration.test.ts` with `RUN_INTEGRATION=1` for permission parity,
-authorization, privacy and concurrent acceptance. The draft-comment suite also
-covers a coowner’s comment snapshot accepted by another owner.
+Run `ownership.spec.ts` for the ownership UI and
+`test/ownership.integration.test.ts` with `RUN_INTEGRATION=1` for direct grants,
+permission parity, authorization, and notifications.
+
+## Email delivery preferences
+
+All outgoing email uses the same delivery check and includes an **Unsubscribe**
+link in both formats. The link opens a public confirmation page. A confirmation
+stops mail for that address, including account invitations, verification,
+password resets, notifications, and the production email check if the operator
+address unsubscribes. Signed-in users can change delivery from **Settings →
+Manage emails**. Preferences are keyed by the hash of the normalized address so
+they also apply to recipients who do not have an account.
+
+The production email check needs the email preferences database migration.

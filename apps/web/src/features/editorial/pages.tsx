@@ -14,7 +14,12 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import type {
   CommentAnchorV1Data,
   DocumentSummaryData,
@@ -26,12 +31,10 @@ import type {
   DraftPreviewData,
 } from "@nucb/contracts";
 import { api, ApiError } from "../../lib/api.js";
-import { readLocalState, setLocalState } from "../../lib/local-state.js";
 import { useAuth } from "../auth/AuthContext.js";
 import {
-  AgentWorkflowSections,
+  AgentMcpWorkflow,
   SuggestedAgentPrompt,
-  manualSyncPromptFor,
 } from "./AgentSetupInstructions.js";
 import { AiContextActions } from "./AiContextActions.js";
 import { MarkdownDiffViewer } from "../../components/MarkdownEditor.js";
@@ -42,13 +45,13 @@ import {
 import { CommentSelectionButton } from "../../components/CommentSelectionButton.js";
 import { DiscardActions } from "../documents/DiscardActions.js";
 import { DocumentHeader } from "../documents/DocumentHeader.js";
-import { DOCUMENT_TYPE_LABELS } from "@nucb/contracts";
+import { DOCUMENT_TYPE_LABELS, manualAiContextPrompt } from "@nucb/contracts";
 import { DocumentOwners } from "../documents/DocumentOwners.js";
 import {
   DocumentWorkSidebar,
   useDocumentWorkSidebar,
 } from "../documents/DocumentWorkSidebar.js";
-import type { DocumentData, RevisionSummaryData } from "@nucb/contracts";
+import type { DocumentData } from "@nucb/contracts";
 import { formatRelativeTime } from "../../lib/time.js";
 
 type ListResponse<T> = { items: T[] };
@@ -84,7 +87,7 @@ function ErrorState({ error }: { error: unknown }) {
           access ended, ask the assigned editor for a new link.
         </span>
       ) : (
-        <Link to="/work">Return to Your work and refresh the list</Link>
+        <Link to="/">Return to Home</Link>
       )}
     </div>
   );
@@ -413,7 +416,7 @@ export function EditorialDraftLandingPage() {
           </Link>
         </div>
       ) : null}
-      <AgentWorkflowSections mcpUrl={data.mcpUrl} draftId={data.id} />
+      <AgentMcpWorkflow mcpUrl={data.mcpUrl} draftId={data.id} />
       {/*
       <AgentSetupInstructions
         mcpUrl={data.mcpUrl}
@@ -454,6 +457,14 @@ export function EditorialDraftLandingPage() {
             Fix manually
           </Link>
         ) : null}
+        {["ready", "in_progress"].includes(data.status) ? (
+          <Link
+            className="button secondary"
+            to={`/editorial-drafts/${data.id}/manual-agent-sync`}
+          >
+            Manual agent sync
+          </Link>
+        ) : null}
         <Link className="button" to="/documents">
           Back to documents
         </Link>
@@ -469,7 +480,7 @@ function PreviewComments({
   readOnly = false,
   editorId,
   onUnsavedChange,
-  focusedCommentId,
+  commentFocus,
   onFocusComment,
   source,
   prepareComment,
@@ -480,7 +491,7 @@ function PreviewComments({
   prepareComment(source: string): Promise<number>;
   savesSource: boolean;
   busy: boolean;
-  focusedCommentId: string | null;
+  commentFocus: { id: string } | null;
   onFocusComment(commentId: string): void;
   onUnsavedChange?(body: string): void;
   editorId?: string;
@@ -495,23 +506,21 @@ function PreviewComments({
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
   const [includeClosed, setIncludeClosed] = useState(false);
-  const revealedCommentId = useRef<string | null>(null);
+  const details = useRef<HTMLDetailsElement>(null);
+  const revealedComment = useRef<typeof commentFocus>(null);
+  const focusedCommentId = commentFocus?.id ?? null;
   useEffect(() => {
-    if (!focusedCommentId || revealedCommentId.current === focusedCommentId)
-      return;
-    if (
-      document.comments.some(
-        (comment) =>
-          comment.id === focusedCommentId && comment.disposition === "closed",
-      )
-    )
-      setIncludeClosed(true);
-    const card = window.document.getElementById(`comment-${focusedCommentId}`);
+    if (!commentFocus || revealedComment.current === commentFocus) return;
+    const comment = document.comments.find(({ id }) => id === commentFocus.id);
+    if (!comment) return;
+    if (details.current) details.current.open = true;
+    if (comment.disposition === "closed") setIncludeClosed(true);
+    const card = window.document.getElementById(`comment-${comment.id}`);
     if (card?.getClientRects().length) {
-      revealedCommentId.current = focusedCommentId;
+      revealedComment.current = commentFocus;
       card.scrollIntoView({ block: "nearest" });
     }
-  }, [focusedCommentId, document.comments, includeClosed]);
+  }, [commentFocus, document.comments, includeClosed]);
   const create = useMutation({
     mutationFn: async () => {
       const revision = await prepareComment(anchor ? anchorSource! : source);
@@ -561,271 +570,262 @@ function PreviewComments({
       className="comments-panel preview-comments"
       aria-label="Preview feedback"
     >
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Feedback</p>
-          <h2>Comments</h2>
-        </div>
-        <span className="comment-count">
-          {
-            document.comments.filter(
-              (comment) => comment.disposition === "open",
-            ).length
-          }{" "}
-          open
-        </span>
-      </div>
-      <p className="comment-help">
-        Closing is permanent. Further discussion requires a new comment.
-        {document.acceptAction === "propose"
-          ? " Comments and closures stay with this draft/proposal; accepting its content does not change main comments."
-          : " Comment changes merge into main when you publish."}
-      </p>
-      {!readOnly ? (
-        <>
-          <button
-            className="button secondary"
-            type="button"
-            disabled={busy || create.isPending}
-            onClick={() => {
-              setAnchor(null);
-              setAnchorSource(null);
-              setComposing(true);
-            }}
-          >
-            Comment on page
-          </button>
-          <CommentSelectionButton
-            value={source}
-            revision={document.revision}
-            disabled={busy || create.isPending}
-            onSelect={(selection) => {
-              setAnchor(selection);
-              setAnchorSource(source);
-              setComposing(true);
-            }}
-          />
-        </>
-      ) : null}
-      {composing && !readOnly ? (
-        <form
-          className="comment-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate();
-          }}
-        >
-          {anchor ? (
-            <blockquote>{anchor.visibleQuote}</blockquote>
-          ) : (
-            <p className="comment-help">General page comment</p>
-          )}
-          {savesSource ? (
-            <p className="comment-help">
-              Adding this comment also saves the draft text it refers to.
-            </p>
-          ) : null}
-          <label>
-            <span>Your comment</span>
-            <textarea
-              required
-              maxLength={10_000}
-              rows={4}
-              value={body}
-              onChange={(event) => {
-                setBody(event.currentTarget.value);
-                onUnsavedChange?.(event.currentTarget.value);
-              }}
-              disabled={create.isPending}
-            />
-          </label>
-          <div className="form-actions">
-            <button disabled={create.isPending || busy}>Add comment</button>
+      <details ref={details} open>
+        <summary>
+          Comments{" "}
+          <span className="comment-count">
+            {
+              document.comments.filter(
+                (comment) => comment.disposition === "open",
+              ).length
+            }{" "}
+            open
+          </span>
+        </summary>
+        <p className="comment-help">
+          Closing is permanent. Further discussion requires a new comment.
+          {document.acceptAction === "propose"
+            ? " Comments and closures stay with this draft/proposal; accepting its content does not change main comments."
+            : " Comment changes merge into main when you publish."}
+        </p>
+        {!readOnly ? (
+          <>
             <button
               className="button secondary"
               type="button"
+              disabled={busy || create.isPending}
               onClick={() => {
                 setAnchor(null);
                 setAnchorSource(null);
-                setBody("");
-                onUnsavedChange?.("");
-                setComposing(false);
+                setComposing(true);
               }}
             >
-              Cancel
+              Comment on page
             </button>
-          </div>
-        </form>
-      ) : (
-        <p className="comment-help">
-          Comment on the page, or select text in the rendered view to comment on
-          a passage.
-        </p>
-      )}
-      {create.isError ? <ErrorState error={create.error} /> : null}
-      <label className="comment-filter">
-        <input
-          type="checkbox"
-          checked={includeClosed}
-          onChange={(event) => {
-            revealedCommentId.current = focusedCommentId;
-            setIncludeClosed(event.currentTarget.checked);
-          }}
-        />
-        <span>Include closed</span>
-      </label>
-      <ol className="record-list comment-list">
-        {items.map((comment) => (
-          <CommentCard
-            key={comment.id}
-            id={comment.id}
-            focused={focusedCommentId === comment.id}
-            onFocusAnchor={() => onFocusComment(comment.id)}
-            quote={comment.safeExcerpt}
-            body={comment.body}
-            author={comment.author.displayName}
-            createdAt={comment.createdAt}
-            density="compact"
-            disposition={comment.disposition}
-            closureReason={comment.closureReason}
-            anchorHealth={comment.anchorHealth}
-            anchorFailureCode={comment.anchorFailureCode}
-            originLabel={
-              comment.origin === "inherited"
-                ? "Inherited from main"
-                : "Added in draft"
-            }
-            actions={
-              <>
-                {editorId && comment.history ? (
-                  <details>
-                    <summary>Comment history</summary>
-                    <ul>
-                      {(
-                        (
-                          comment.history as {
-                            local?: Array<{
-                              id: string;
-                              eventType: string;
-                              createdAt: string;
-                              metadata?: { channel?: string };
-                            }>;
-                          }
-                        ).local ?? []
-                      ).map((event) => (
-                        <li key={event.id}>
-                          {event.eventType}
-                          {event.metadata?.channel === "draft-workspace"
-                            ? " via draft link"
-                            : ""}{" "}
-                          · {formatted(event.createdAt)}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-                {!readOnly && comment.disposition === "open" ? (
-                  <button
-                    className="text-button record-action"
-                    onClick={() =>
-                      disposition.mutate({ comment, action: "close" })
-                    }
-                  >
-                    <RecordActionIcon name="close" />
-                    Close
-                  </button>
-                ) : null}
-                {!readOnly &&
-                comment.disposition === "open" &&
-                comment.author.id === (editorId ?? user?.id) ? (
-                  <CommentBodyEditor
-                    url={`/editorial-drafts/${draftId}/preview/documents/${document.docGuid}/comments/${comment.id}`}
-                    body={comment.body}
-                    rowVersion={comment.rowVersion}
-                    onSaved={onChanged}
-                  />
-                ) : null}
-              </>
-            }
+            <CommentSelectionButton
+              value={source}
+              revision={document.revision}
+              disabled={busy || create.isPending}
+              onSelect={(selection) => {
+                setAnchor(selection);
+                setAnchorSource(source);
+                setComposing(true);
+              }}
+            />
+          </>
+        ) : null}
+        {composing && !readOnly ? (
+          <form
+            className="comment-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate();
+            }}
+          >
+            {anchor ? (
+              <blockquote>{anchor.visibleQuote}</blockquote>
+            ) : (
+              <p className="comment-help">General page comment</p>
+            )}
+            {savesSource ? (
+              <p className="comment-help">
+                Adding this comment also saves the draft text it refers to.
+              </p>
+            ) : null}
+            <label>
+              <span>Your comment</span>
+              <textarea
+                required
+                maxLength={10_000}
+                rows={4}
+                value={body}
+                onChange={(event) => {
+                  setBody(event.currentTarget.value);
+                  onUnsavedChange?.(event.currentTarget.value);
+                }}
+                disabled={create.isPending}
+              />
+            </label>
+            <div className="form-actions">
+              <button disabled={create.isPending || busy}>Add comment</button>
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => {
+                  setAnchor(null);
+                  setAnchorSource(null);
+                  setBody("");
+                  onUnsavedChange?.("");
+                  setComposing(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="comment-help">
+            Comment on the page, or select text in the rendered view to comment
+            on a passage.
+          </p>
+        )}
+        {create.isError ? <ErrorState error={create.error} /> : null}
+        <label className="comment-filter">
+          <input
+            type="checkbox"
+            checked={includeClosed}
+            onChange={(event) => {
+              revealedComment.current = commentFocus;
+              setIncludeClosed(event.currentTarget.checked);
+            }}
           />
-        ))}
-      </ol>
+          <span>Include closed</span>
+        </label>
+        {items.length ? (
+          <ol className="record-list comment-list">
+            {items.map((comment) => (
+              <CommentCard
+                key={comment.id}
+                id={comment.id}
+                focused={focusedCommentId === comment.id}
+                onFocusAnchor={() => onFocusComment(comment.id)}
+                quote={comment.safeExcerpt}
+                body={comment.body}
+                author={comment.author.displayName}
+                createdAt={comment.createdAt}
+                density="compact"
+                disposition={comment.disposition}
+                closureReason={comment.closureReason}
+                anchorHealth={comment.anchorHealth}
+                anchorFailureCode={comment.anchorFailureCode}
+                originLabel={
+                  comment.origin === "inherited"
+                    ? "Inherited from main"
+                    : "Added in draft"
+                }
+                actions={
+                  <>
+                    {editorId && comment.history ? (
+                      <details>
+                        <summary>Comment history</summary>
+                        <ul>
+                          {(
+                            (
+                              comment.history as {
+                                local?: Array<{
+                                  id: string;
+                                  eventType: string;
+                                  createdAt: string;
+                                  metadata?: { channel?: string };
+                                }>;
+                              }
+                            ).local ?? []
+                          ).map((event) => (
+                            <li key={event.id}>
+                              {event.eventType}
+                              {event.metadata?.channel === "draft-workspace"
+                                ? " via draft link"
+                                : ""}{" "}
+                              · {formatted(event.createdAt)}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                    {!readOnly && comment.disposition === "open" ? (
+                      <button
+                        className="text-button record-action"
+                        onClick={() =>
+                          disposition.mutate({ comment, action: "close" })
+                        }
+                      >
+                        <RecordActionIcon name="close" />
+                        Close
+                      </button>
+                    ) : null}
+                    {!readOnly &&
+                    comment.disposition === "open" &&
+                    comment.author.id === (editorId ?? user?.id) ? (
+                      <CommentBodyEditor
+                        url={`/editorial-drafts/${draftId}/preview/documents/${document.docGuid}/comments/${comment.id}`}
+                        body={comment.body}
+                        rowVersion={comment.rowVersion}
+                        onSaved={onChanged}
+                      />
+                    ) : null}
+                  </>
+                }
+              />
+            ))}
+          </ol>
+        ) : null}
+      </details>
     </aside>
   );
 }
 
-function DraftFileSync({
-  draftId,
-  disabled = false,
-  dirty = false,
-  expanded: controlledExpanded,
-  onExpandedChange,
-}: {
-  draftId: string;
-  disabled?: boolean;
-  dirty?: boolean;
-  expanded?: boolean;
-  onExpandedChange?(expanded: boolean): void;
-}) {
-  const [expanded, setExpanded] = useState(
-    () => readLocalState().draftPreview?.manualFileSyncExpanded ?? false,
-  );
-  const content = (
-    <div className="draft-file-sync-content">
-      <p>
-        Download the latest draft context for your agent, then upload its edited
-        Markdown and referenced assets to review the next version here.
-      </p>
-      <div className="form-actions">
-        <AiContextActions
-          key={draftId}
-          draftId={draftId}
-          disabled={disabled || dirty}
-        />
-      </div>
-      <SuggestedAgentPrompt
-        prompt={manualSyncPromptFor(draftId)}
-        mode="manual file sync"
-      />
-      {dirty ? (
-        <p className="comment-help">
-          Save or discard your edits before downloading or uploading AI context.
-        </p>
-      ) : null}
-    </div>
-  );
-  if (controlledExpanded !== undefined)
-    return (
-      <section
-        id="draft-file-sync-panel"
-        aria-label="Manual agent file sync"
-        hidden={!controlledExpanded}
-      >
-        <div className="card draft-file-sync">
-          <h2>Manual agent file sync</h2>
-          {content}
-        </div>
-      </section>
-    );
+function isDraftPreviewNotReady(error: unknown) {
   return (
-    <section aria-label="Manual agent file sync">
-      <details
-        className="card draft-file-sync agent-setup-help"
-        open={expanded}
-        onToggle={(event) => {
-          const open = event.currentTarget.open;
-          if (open === expanded) return;
-          setExpanded(open);
-          onExpandedChange?.(open);
-          setLocalState("draftPreview", { manualFileSyncExpanded: open });
-        }}
+    error instanceof ApiError &&
+    error.body?.code === "DRAFT_PREVIEW_NOT_READY"
+  );
+}
+
+function canSyncDraft(data: DraftPreviewData) {
+  return !data.readOnly && data.documents.length === 1;
+}
+
+export function ManualAgentSyncPage() {
+  const { id = "" } = useParams();
+  const draftPath = `/editorial-drafts/${encodeURIComponent(id)}`;
+  const preview = useQuery({
+    queryKey: ["draft-preview", id, false],
+    queryFn: () => api<DraftPreviewData>(`${draftPath}/preview`),
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [id]);
+
+  return (
+    <main id="main-content" className="page-shell editorial-page">
+      <DocumentBackNavigation to={`${draftPath}/preview`}>
+        ← Back to draft
+      </DocumentBackNavigation>
+      <section
+        className="card draft-file-sync"
+        aria-labelledby="draft-sync-title"
       >
-        <summary>
-          <h2>Manual agent file sync</h2>
-        </summary>
-        {content}
-      </details>
-    </section>
+        <h1 id="draft-sync-title">Manual agent sync</h1>
+        {preview.isPending ? (
+          <p role="status">Opening draft…</p>
+        ) : preview.isError && !isDraftPreviewNotReady(preview.error) ? (
+          <ErrorState error={preview.error} />
+        ) : preview.data && !canSyncDraft(preview.data) ? (
+          <p role="status">
+            Manual agent sync is available for active single-document drafts.
+          </p>
+        ) : (
+          <div className="draft-file-sync-content">
+            <p>
+              Download the latest draft context for your agent, then upload its
+              edited Markdown and referenced assets. Return to the draft to
+              review the next version.
+            </p>
+            <div className="form-actions">
+              <AiContextActions key={id} draftId={id} />
+            </div>
+            <SuggestedAgentPrompt
+              prompt={manualAiContextPrompt(id)}
+              mode="manual file sync"
+              heading="h2"
+            />
+          </div>
+        )}
+      </section>
+    </main>
   );
 }
 
@@ -844,10 +844,11 @@ export function EditorialDraftPreviewPage({
   const id = draftGuid ?? routeId;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState(initialDocumentId ?? "");
-  const [fileSyncExpanded, setFileSyncExpanded] = useState(
-    () => readLocalState().draftPreview?.manualFileSyncExpanded ?? false,
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState(
+    initialDocumentId ?? params.get("document") ?? "",
   );
+  const manualSyncPath = `/editorial-drafts/${id}/manual-agent-sync`;
   const work = useDocumentWorkSidebar();
   const [view, setView] = useState<
     "rendered" | "source" | "diff" | "edit" | "history"
@@ -899,14 +900,6 @@ export function EditorialDraftPreviewPage({
     queryFn: () => api<DocumentData>(`/documents/${selected!.docGuid}`),
     refetchOnWindowFocus: "always",
   });
-  const versions = useQuery({
-    queryKey: ["revisions", selected?.docGuid],
-    enabled: !workspace && selected?.operation === "update",
-    queryFn: () =>
-      api<{ items: RevisionSummaryData[] }>(
-        `/documents/${selected!.docGuid}/revisions`,
-      ),
-  });
   const history = useQuery({
     queryKey: ["workspace-history", id, selected?.docGuid, selected?.revision],
     queryFn: () =>
@@ -922,11 +915,7 @@ export function EditorialDraftPreviewPage({
   });
   useEffect(() => {
     if (preview.data) setNotReady(false);
-    else if (
-      preview.error instanceof ApiError &&
-      preview.error.body?.code === "DRAFT_PREVIEW_NOT_READY"
-    )
-      setNotReady(true);
+    else if (isDraftPreviewNotReady(preview.error)) setNotReady(true);
   }, [preview.data, preview.error]);
   useEffect(() => {
     if (!selectedId && preview.data?.documents[0])
@@ -946,7 +935,10 @@ export function EditorialDraftPreviewPage({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, unsentComment]);
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["draft-preview", id] });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["draft-preview", id] }),
+      queryClient.invalidateQueries({ queryKey: ["home", "discussions"] }),
+    ]);
   const save = useMutation<
     { workspaceRevision: number; revision: number },
     Error,
@@ -1058,9 +1050,7 @@ export function EditorialDraftPreviewPage({
       }
     },
   });
-  const notReadyNow =
-    preview.error instanceof ApiError &&
-    preview.error.body?.code === "DRAFT_PREVIEW_NOT_READY";
+  const notReadyNow = isDraftPreviewNotReady(preview.error);
   if ((notReady || notReadyNow) && !preview.data)
     return (
       <main id="main-content" className="narrow editorial-page">
@@ -1078,7 +1068,13 @@ export function EditorialDraftPreviewPage({
             style={{ visibility: preview.isFetching ? "visible" : "hidden" }}
           />
         </div>
-        <DraftFileSync draftId={id} onExpandedChange={setFileSyncExpanded} />
+        {!workspace ? (
+          <div className="form-actions">
+            <Link className="button secondary" to={manualSyncPath}>
+              Manual agent sync
+            </Link>
+          </div>
+        ) : null}
       </main>
     );
   if (preview.isPending)
@@ -1120,15 +1116,14 @@ export function EditorialDraftPreviewPage({
     dirty && Boolean(selected && selected.revision !== loadedRevision);
   const unresolvedConflicts =
     /^(?:<<<<<<< theirs|=======|>>>>>>> yours)$/m.test(draft);
+  const draftOperationPending =
+    save.isPending || combine.isPending || accept.isPending || discard.isPending;
   const canSave =
     Boolean(selected) &&
     dirty &&
     !data.readOnly &&
     !advancedWhileEditing &&
-    !save.isPending &&
-    !accept.isPending &&
-    !discard.isPending &&
-    !combine.isPending;
+    !draftOperationPending;
   const canAccept =
     !data.readOnly &&
     !advancedWhileEditing &&
@@ -1141,13 +1136,8 @@ export function EditorialDraftPreviewPage({
   const commentSource = view === "edit" ? draft : (selected?.contentMyst ?? "");
   const savesSourceForComment =
     selected?.revision === 0 || (view === "edit" && dirty);
-  const commentBusy =
-    save.isPending ||
-    combine.isPending ||
-    accept.isPending ||
-    discard.isPending;
   const prepareComment = async (source: string) => {
-    if (!selected || data.readOnly || commentBusy)
+    if (!selected || data.readOnly || draftOperationPending)
       throw new Error(
         "Wait for the current draft operation to finish before adding a comment.",
       );
@@ -1230,12 +1220,6 @@ export function EditorialDraftPreviewPage({
       <DocumentHeader
         className="draft-preview-heading"
         headingRef={work.headingRef}
-        work={{
-          ...work,
-          commentCount: selected?.comments.filter(
-            (comment) => comment.disposition === "open",
-          ).length,
-        }}
         navigation={
           !workspace ? (
             <>
@@ -1350,12 +1334,7 @@ export function EditorialDraftPreviewPage({
                   </button>
                 )}
                 <DiscardActions
-                  disabled={
-                    save.isPending ||
-                    accept.isPending ||
-                    discard.isPending ||
-                    combine.isPending
-                  }
+                  disabled={draftOperationPending}
                   canDiscardEdits={dirty && Boolean(selected)}
                   onDiscardEdits={() => {
                     if (!selected) return;
@@ -1381,35 +1360,21 @@ export function EditorialDraftPreviewPage({
                 History
               </Link>
             ) : null}
+            {!workspace && canSyncDraft(data) ? (
+              <Link
+                className="button secondary"
+                to={manualSyncPath}
+                aria-disabled={draftOperationPending || undefined}
+                onClick={(event) => {
+                  if (draftOperationPending) event.preventDefault();
+                  else confirmNavigation(event, manualSyncPath);
+                }}
+              >
+                Manual agent sync
+              </Link>
+            ) : null}
           </>
         }
-        toolbarActions={
-          !workspace && !data.readOnly && data.documents.length === 1 ? (
-            <button
-              type="button"
-              className="button secondary file-sync-toggle"
-              aria-expanded={fileSyncExpanded}
-              aria-controls="draft-file-sync-panel"
-              onClick={() => {
-                const expanded = !fileSyncExpanded;
-                setFileSyncExpanded(expanded);
-                setLocalState("draftPreview", {
-                  manualFileSyncExpanded: expanded,
-                });
-                if (expanded)
-                  requestAnimationFrame(() =>
-                    window.document
-                      .getElementById("draft-file-sync-panel")
-                      ?.scrollIntoView({ block: "start" }),
-                  );
-              }}
-            >
-              <RecordActionIcon name="chevron" />
-              Manual agent file sync
-            </button>
-          ) : null
-        }
-
         views={
           selected ? (
             <>
@@ -1439,14 +1404,6 @@ export function EditorialDraftPreviewPage({
           ) : undefined
         }
       />
-      {!workspace && !data.readOnly && data.documents.length === 1 ? (
-        <DraftFileSync
-          expanded={fileSyncExpanded}
-          draftId={id}
-          dirty={dirty}
-          disabled={save.isPending || accept.isPending || discard.isPending}
-        />
-      ) : null}
       {workspace ? <AgentDraftNotice reviewUrl={data.reviewUrl} /> : null}
       {preview.isError && !workspace ? (
         <p className="notice error" role="alert">
@@ -1725,6 +1682,12 @@ export function EditorialDraftPreviewPage({
             </section>
             <DocumentWorkSidebar
               open={work.open}
+              onChange={work.changeOpen}
+              commentCount={
+                selected.comments.filter(
+                  (comment) => comment.disposition === "open",
+                ).length
+              }
               feedback={
                 <PreviewComments
                   key={selected.docGuid}
@@ -1735,10 +1698,10 @@ export function EditorialDraftPreviewPage({
                   source={commentSource}
                   prepareComment={prepareComment}
                   savesSource={savesSourceForComment}
-                  busy={commentBusy}
+                  busy={draftOperationPending}
                   onChanged={refresh}
                   editorId={workspace ? data.editorId : undefined}
-                  focusedCommentId={work.focusedCommentId}
+                  commentFocus={work.commentFocus}
                   onFocusComment={work.focusComment}
                 />
               }
@@ -1784,29 +1747,6 @@ export function EditorialDraftPreviewPage({
               </details>
             </DocumentWorkSidebar>
           </div>
-          {!workspace && versions.data?.items.length ? (
-            <details className="card history-panel recovery-panel">
-              <summary>Revert to an earlier revision</summary>
-              <ol className="version-list">
-                {versions.data.items.map((item) => (
-                  <li key={item.revision}>
-                    <span>Revision {item.revision}</span>
-                    <Link
-                      to={`/documents/${selected.docGuid}/revisions/${item.revision}/revert`}
-                      onClick={(event) =>
-                        confirmNavigation(
-                          event,
-                          `/documents/${selected.docGuid}/revisions/${item.revision}/revert`,
-                        )
-                      }
-                    >
-                      Revert
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </details>
-          ) : null}
         </>
       ) : null}
       <dialog

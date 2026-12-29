@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
     }),
   );
 });
-test("publishes all discovered drafts across pages and refreshes Your work", async ({
+test("publishes all discovered drafts across pages and refreshes Home", async ({
   page,
 }) => {
   const published = new Set<string>();
@@ -76,8 +76,8 @@ test("publishes all discovered drafts across pages and refreshes Your work", asy
       await route.fulfill({ json: { proposals: [{ autoAccepted: true }] } });
     },
   );
-  await page.goto("/work?view=in-progress&filter=drafts");
-  const bulk = page.getByRole("region", { name: "Publish drafts" });
+  await page.goto("/");
+  const bulk = page.getByRole("region", { name: "Continue your work" });
   await bulk
     .getByRole("button", { name: "Publish all drafts", exact: true })
     .click();
@@ -126,8 +126,8 @@ test("reports unfinished drafts and publication failures while publishing remain
     published = true;
     return route.fulfill({ json: { proposals: [{ autoAccepted: true }] } });
   });
-  await page.goto("/work?view=in-progress&filter=drafts");
-  const bulk = page.getByRole("region", { name: "Publish drafts" });
+  await page.goto("/");
+  const bulk = page.getByRole("region", { name: "Continue your work" });
   await bulk
     .getByRole("button", { name: "Publish all drafts", exact: true })
     .click();
