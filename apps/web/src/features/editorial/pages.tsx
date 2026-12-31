@@ -47,6 +47,10 @@ import {
 } from "../../components/MystDocumentEditor.js";
 import { CommentSelectionButton } from "../../components/CommentSelectionButton.js";
 import { DiscardActions } from "../documents/DiscardActions.js";
+import {
+  DocumentVisibilitySwitch,
+  PublicSwitch,
+} from "../documents/DocumentVisibilitySwitch.js";
 import { DocumentHeader } from "../documents/DocumentHeader.js";
 import { DraftOwners } from "../documents/DraftOwners.js";
 import { DOCUMENT_TYPE_LABELS, manualAiContextPrompt } from "@nucb/contracts";
@@ -567,8 +571,7 @@ function PreviewComments({
     >
       <details ref={details} open>
         <summary>
-          Comments{" "}
-          <span className="comment-count">{openCount} open</span>
+          Comments <span className="comment-count">{openCount} open</span>
         </summary>
         {document.acceptAction === "propose" ? (
           <p className="comment-help">
@@ -928,6 +931,24 @@ export function EditorialDraftPreviewPage({
       queryClient.invalidateQueries({ queryKey: ["draft-preview", id] }),
       queryClient.invalidateQueries({ queryKey: ["home", "discussions"] }),
     ]);
+  const draftVisibility = useMutation({
+    mutationFn: ({
+      docGuid,
+      isPublic,
+    }: {
+      docGuid: string;
+      isPublic: boolean;
+    }) =>
+      api<{ isPublic: boolean }>(
+        `/editorial-drafts/${id}/preview/documents/${docGuid}/visibility`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ isPublic }),
+        },
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["draft-preview", id] }),
+  });
   const save = useMutation<
     { workspaceRevision: number; revision: number },
     Error,
@@ -1131,7 +1152,8 @@ export function EditorialDraftPreviewPage({
     save.isPending ||
     combine.isPending ||
     accept.isPending ||
-    discard.isPending;
+    discard.isPending ||
+    draftVisibility.isPending;
   const canSave =
     Boolean(selected) &&
     dirty &&
@@ -1169,17 +1191,16 @@ export function EditorialDraftPreviewPage({
     return selected.revision;
   };
   const acceptLabel =
-    data.acceptAction === "publish"
-      ? "Publish"
-      : data.acceptAction === "propose"
-        ? "Propose to owner"
-        : "Publish and propose";
-  const acceptHelp =
-    data.acceptAction === "publish"
-      ? "Make this draft the live version."
-      : data.acceptAction === "propose"
-        ? "Send this draft to the page's owner as a change proposal. It goes live only if they accept it."
-        : "Publish the pages you own; pages owned by others go to their owners as change proposals.";
+    data.acceptAction === "propose" ? "Propose to owner" : "Publish";
+  const acceptHelp = {
+    publish: data.documents.some((document) => document.publishPublicly)
+      ? "Make this draft publicly visible."
+      : "Make this draft the live version.",
+    propose:
+      "Send this draft to the page's owner as a change proposal. It goes live only if they accept it.",
+    mixed:
+      "Publish the pages you own and send the others to their owners as proposals.",
+  }[data.acceptAction];
   const acceptCurrent = async () => {
     const open = data.documents.reduce(
       (count, document) =>
@@ -1294,6 +1315,34 @@ export function EditorialDraftPreviewPage({
         }
         actions={
           <>
+            {!workspace && publishedDocument.data ? (
+              <DocumentVisibilitySwitch
+                key={publishedDocument.data.id}
+                document={publishedDocument.data}
+              />
+            ) : null}
+            {!workspace &&
+            selected?.operation === "create" &&
+            !data.readOnly ? (
+              <div>
+                <PublicSwitch
+                  isPublic={selected.publishPublicly ?? false}
+                  disabled={!canManage || draftOperationPending}
+                  onChange={(isPublic) =>
+                    draftVisibility.mutate({
+                      docGuid: selected.docGuid,
+                      isPublic,
+                    })
+                  }
+                />
+                {draftVisibility.isError &&
+                draftVisibility.variables?.docGuid === selected.docGuid ? (
+                  <span className="danger-text" role="alert">
+                    {draftVisibility.error.message}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             {!data.readOnly ? (
               <>
                 {!workspace ? (
@@ -1313,8 +1362,7 @@ export function EditorialDraftPreviewPage({
                         className="button"
                         disabled={
                           !canAccept ||
-                          save.isPending ||
-                          accept.isPending ||
+                          draftOperationPending ||
                           data.documents.some((document) =>
                             (document.commentConflicts ?? []).some(
                               (conflict) =>
@@ -1326,14 +1374,14 @@ export function EditorialDraftPreviewPage({
                             ),
                           )
                         }
-                        title={acceptHelp}
+                        title={
+                          unresolvedConflicts
+                            ? "Resolve merge conflicts before continuing."
+                            : acceptHelp
+                        }
                         onClick={() => void acceptCurrent()}
                       >
-                        {accept.isPending
-                          ? "Working…"
-                          : unresolvedConflicts
-                            ? "Resolve conflicts to publish"
-                            : acceptLabel}
+                        {accept.isPending ? "Working…" : acceptLabel}
                       </button>
                     ) : null}
                   </>

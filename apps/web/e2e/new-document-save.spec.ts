@@ -7,13 +7,19 @@ const timestamp = "2026-10-24T12:00:00Z";
 
 async function setup(page: Page) {
   const state = {
-    saved: null as null | { contentMyst: string; documentType: string },
+    saved: null as null | {
+      contentMyst: string;
+      documentType: string;
+      isPublic: boolean;
+    },
     saves: 0,
+    workspaceRevision: 1,
     publications: 0,
     published: null as null | {
       slug: string;
       documentType: string;
       contentMyst: string;
+      isPublic: boolean;
     },
     failSave: false,
     sharedWith: "",
@@ -54,6 +60,15 @@ async function setup(page: Page) {
       state.published = route.request().postDataJSON();
       return route.fulfill({ status: 201, json: { id: docId } });
     }
+    if (
+      path === `${href}/documents/${docId}/visibility` &&
+      route.request().method() === "PATCH"
+    ) {
+      const { isPublic } = route.request().postDataJSON();
+      state.saved!.isPublic = isPublic;
+      state.workspaceRevision++;
+      return route.fulfill({ json: { isPublic } });
+    }
     if (path.endsWith("/accept")) state.publications++;
     const title =
       /^# (.+)$/m.exec(state.saved?.contentMyst ?? "")?.[1] ?? "Untitled draft";
@@ -86,8 +101,8 @@ async function setup(page: Page) {
           instructions: "Continue writing this document.",
           status: "in_progress",
           reviewStatus: "saved",
-          workspaceRevision: 1,
-          previewRevision: 1,
+          workspaceRevision: state.workspaceRevision,
+          previewRevision: state.workspaceRevision,
           approvedRevision: null,
           feedbackSequence: 0,
           expiresAt: null,
@@ -112,6 +127,7 @@ async function setup(page: Page) {
             {
               docGuid: docId,
               operation: "create",
+              publishPublicly: state.saved?.isPublic,
               baseVersion: null,
               title,
               contentMyst: state.saved!.contentMyst,
@@ -143,18 +159,89 @@ test("publishes a Component without configuring the optional viewer", async ({
     .getByRole("textbox", { name: "MyST source", exact: true })
     .fill("# Test1");
   await expect(page.getByText("Insert viewer", { exact: true })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Publish document", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect
     .poll(() => state.published)
     .toEqual({
       slug: "test1",
+      isPublic: false,
       documentType: "component",
       contentMyst: "# Test1",
     });
   await expect(page).toHaveURL(`/documents/${docId}`);
   expect(state.publications).toBe(1);
+});
+
+test("publishes a new document as public when the switch is on", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.goto("/documents/new");
+  await page.getByLabel("Document type").selectOption("definition");
+  const visibility = page.getByRole("switch", { name: "Public", exact: true });
+  await expect(visibility).toHaveAttribute("aria-checked", "false");
+  await visibility.click();
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page).toHaveURL(`/documents/${docId}`);
+  expect(state.published).toMatchObject({ isPublic: true });
+});
+
+test("reopens a public choice and lets the requester change it in the preview action row", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.goto("/documents/new");
+  await page.getByLabel("Document type").selectOption("definition");
+  await page.getByRole("switch", { name: "Public", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(state.saved).toMatchObject({ isPublic: true });
+  expect(state.publications).toBe(0);
+  await page.getByRole("link", { name: "Resume editing", exact: true }).click();
+  const actions = page.getByRole("group", { name: "Document actions" });
+  const visibility = actions.getByRole("switch", {
+    name: "Public",
+    exact: true,
+  });
+  const saveDraft = actions.getByRole("button", {
+    name: "Save draft",
+    exact: true,
+  });
+  const publish = actions.getByRole("button", { name: "Publish", exact: true });
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+  await expect(publish).toHaveAttribute(
+    "title",
+    "Make this draft publicly visible.",
+  );
+  const centers = await Promise.all(
+    [visibility, saveDraft, publish].map(async (control) => {
+      const bounds = (await control.boundingBox())!;
+      return bounds.y + bounds.height / 2;
+    }),
+  );
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+  await visibility.click();
+  await expect(visibility).toHaveAttribute("aria-checked", "false");
+  await expect(publish).toHaveAttribute(
+    "title",
+    "Make this draft the live version.",
+  );
+  await page.reload();
+  await expect(visibility).toHaveAttribute("aria-checked", "false");
+
+  const source = page.getByRole("textbox", {
+    name: "MyST source",
+    exact: true,
+  });
+  await source.fill("# Unsaved draft changes");
+  await visibility.click();
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+  await expect(source).toContainText("Unsaved draft changes");
+  await expect(saveDraft).toBeEnabled();
+  expect(state.saved).toMatchObject({ isPublic: true });
+  expect(state.publications).toBe(0);
+  expect(state.saves).toBe(1);
 });
 
 for (const source of [
@@ -192,13 +279,14 @@ for (const source of [
     await expect(page.getByLabel("MyST source")).toBeVisible();
     if (!source.startsWith("#"))
       await expect(
-        page.getByRole("button", { name: "Publish document", exact: true }),
+        page.getByRole("button", { name: "Publish", exact: true }),
       ).toBeDisabled();
     await save.click();
     await expect(page).toHaveURL("/");
     expect(state.saved).toEqual({
       documentType: "definition",
       contentMyst: source,
+      isPublic: false,
     });
     expect(state.saves).toBe(1);
     expect(state.publications).toBe(0);
@@ -247,7 +335,9 @@ test("saves before adding a draft owner and opens the ownership panel", async ({
   expect(state.publications).toBe(0);
 });
 
-test("opens the published document from an earlier draft invitation", async ({ page }) => {
+test("opens the published document from an earlier draft invitation", async ({
+  page,
+}) => {
   await setup(page);
   await page.route(`**/api/v1${href}`, (route) =>
     route.fulfill({
@@ -285,6 +375,7 @@ test("keeps new-document source after a failed save and lets the save shortcut r
   expect(state.saved).toEqual({
     documentType: "component",
     contentMyst: source,
+    isPublic: false,
   });
   expect(state.saves).toBe(2);
   expect(state.publications).toBe(0);

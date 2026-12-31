@@ -150,7 +150,7 @@ test("pages through pending comments and closes feedback", async ({
     page.getByRole("combobox", { name: "Comment collection" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Publish all drafts", exact: true }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toHaveCount(0);
   const pager = page.getByRole("navigation", {
     name: "Your discussions pagination",

@@ -15,6 +15,11 @@ import {
   publishedSharedDraft,
   sharedDraftWhere,
 } from "../editorial/draft-owners.js";
+import {
+  readableDocument,
+  requireReadableDocument,
+  requireReadableDraftTargets,
+} from "../documents/visibility.js";
 import { isDocumentOwner, ownedBy } from "../documents/ownership.js";
 import { validateContentViewers, viewerDiscovery } from "../viewers/service.js";
 import {
@@ -214,6 +219,7 @@ export async function draftOpen(principal: Principal, draftGuid: string) {
   });
   if (!draft || !draftAllowed(draft, principal))
     throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
+  await requireReadableDraftTargets(draft.targets, principal.userId);
   if (await expireDraftIfNeeded(draft))
     throw fail("DRAFT_EXPIRED", "Draft expired", 410);
   if (draft.status === "committed") {
@@ -263,6 +269,7 @@ export async function draftOpen(principal: Principal, draftGuid: string) {
   const { targetContextById, authoringGuide } = await draftTargetContexts(
     draft.id,
     draft.targets,
+    draft.assignedTo,
   );
   const acceptActions = await draftAcceptActions(draft);
   const bearer = `draftsec_${randomBytes(32).toString("base64url")}`;
@@ -307,7 +314,7 @@ export async function draftOpen(principal: Principal, draftGuid: string) {
     authoringGuide,
     viewerCatalog: viewerDiscovery(),
     assetUploadUrl: draftAssetUploadUrl(draft.id),
-    ...(await issueWorkspaceLink(principal, draft.id)),
+    ...(await issueWorkspaceLink(principal, draft.id, { skipPrivate: true })),
     reviewUrl: draftPreviewUrl(draft.id),
     workspaceRevision: updated.workspaceRevision,
     feedbackSequence: updated.feedbackSequence,
@@ -409,7 +416,11 @@ type DraftTargetContext = {
   };
 };
 
-async function draftTargetContexts(draftId: string, targets: TransferTarget[]) {
+async function draftTargetContexts(
+  draftId: string,
+  targets: TransferTarget[],
+  userId: string,
+) {
   // Older update targets did not persist the type. Their document remains a
   // valid fallback. Older protocol create targets used the default guide type.
   const legacyUpdateIds = targets
@@ -438,6 +449,7 @@ async function draftTargetContexts(draftId: string, targets: TransferTarget[]) {
   });
   const context = await loadAuthoringContext(
     types.map(({ documentType }) => documentType),
+    userId,
   );
   const authoringGuide = {
     ...authoringReference(context.authoringGuide),
@@ -535,7 +547,11 @@ function draftNextActions(
 // unfinished source is validated only when the user chooses to publish.
 export async function saveNewDocumentDraft(
   principal: Principal,
-  args: { documentType: DocumentTypeData; contentMyst: string },
+  args: {
+    documentType: DocumentTypeData;
+    contentMyst: string;
+    isPublic?: boolean;
+  },
 ) {
   if (principal.channel !== "web")
     throw fail("WEB_SESSION_REQUIRED", "Sign in to save a document draft", 403);
@@ -561,6 +577,7 @@ export async function saveNewDocumentDraft(
             docGuid,
             operation: "create",
             documentType: args.documentType,
+            publishPublicly: args.isPublic ?? false,
             candidate: {
               create: {
                 draftId: id,
@@ -616,7 +633,11 @@ export async function createDraft(
           400,
         );
       const document = await prisma.document.findFirst({
-        where: { id: docGuid, deletedAt: null },
+        where: {
+          id: docGuid,
+          deletedAt: null,
+          ...(await readableDocument(principal.userId)),
+        },
       });
       if (!document)
         throw fail("DOCUMENT_BASE_NOT_FOUND", "Document base not found", 404);
@@ -772,6 +793,9 @@ export async function createDraft(
       include: { targets: true },
     });
     await initializeDraftComments(tx, created.id);
+    await requireReadableDraftTargets(targets, assignedTo, tx);
+    if (assignedTo !== principal.userId)
+      await requireReadableDraftTargets(targets, principal.userId, tx);
     // Comment initialization locks every target document until commit. Check
     // ownership under those locks so an MCP-created edit cannot race a transfer.
     const updateIds = targets
@@ -872,6 +896,7 @@ export async function draftFromBearer(draftGuid: string, bearer: string) {
       nextAction: `The Draft bearer may have expired. Call draft_open with only {"draftGuid":"${draftGuid}"} to get a new one.`,
     });
   }
+  await requireReadableDraftTargets(draft.targets, draft.assignedTo);
   if (await ensureDraftComments(draft))
     return draftFromBearer(draftGuid, bearer);
   return draft;
@@ -917,6 +942,7 @@ export async function draftForBrowser(
     (draft.assignedTo !== principal.userId && !canShareNewDraft(draft))
   )
     throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
+  await requireReadableDraftTargets(draft.targets, principal.userId);
   if (await expireDraftIfNeeded(draft))
     return {
       ...draft,
@@ -1043,6 +1069,7 @@ export async function draftManifest(
   const { targetContextById, authoringGuide } = await draftTargetContexts(
     draft.id,
     draft.targets,
+    draft.assignedTo,
   );
   const missingTargets = draft.targets
     .filter((target) => !target.candidate)
@@ -1131,6 +1158,7 @@ export async function draftSourceDocument(
   const { targetContextById, authoringGuide } = await draftTargetContexts(
     draft.id,
     draft.targets,
+    draft.assignedTo,
   );
   const allowed =
     docGuid === authoringGuide.docGuid ||
@@ -1147,7 +1175,11 @@ export async function draftSourceDocument(
       404,
     );
   const document = await prisma.document.findFirst({
-    where: { id: docGuid, deletedAt: null },
+    where: {
+      id: docGuid,
+      deletedAt: null,
+      ...(await readableDocument(draft.assignedTo)),
+    },
   });
   if (!document)
     throw fail("DOCUMENT_BASE_NOT_FOUND", "Document source not found", 404);
@@ -2305,7 +2337,9 @@ async function submitDraftChange(
   const workspaceLink =
     principal.channel === "draft-workspace"
       ? undefined
-      : await issueWorkspaceLink(principal, prepared.draft.id);
+      : await issueWorkspaceLink(principal, prepared.draft.id, {
+          skipPrivate: true,
+        });
   return {
     draftGuid: prepared.draft.id,
     status: "submitted",
@@ -2390,6 +2424,8 @@ export async function browserDraftPreview(
       return {
         docGuid: target.docGuid,
         operation: target.operation,
+        publishPublicly:
+          target.operation === "create" ? target.publishPublicly : undefined,
         baseVersion: target.baseVersion,
         title: analyzeMyst(candidate.contentMyst).title || "Untitled draft",
         contentMyst: candidate.contentMyst,
@@ -2458,6 +2494,59 @@ export async function browserDraftPreview(
     })),
     documents,
   };
+}
+
+export async function updateDraftPublicationVisibility(
+  principal: Principal,
+  args: { draftGuid: string; docGuid: string; isPublic: boolean },
+) {
+  if (principal.channel !== "web")
+    throw fail("DRAFT_NOT_FOUND", "Draft not found", 404);
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM drafts WHERE id = ${args.draftGuid} FOR UPDATE`;
+    const draft = await tx.draft.findFirst({
+      where: { id: args.draftGuid, assignedTo: principal.userId },
+      select: {
+        id: true,
+        status: true,
+        expiresAt: true,
+        workspaceRevision: true,
+        previewRevision: true,
+        targets: {
+          where: { docGuid: args.docGuid, operation: "create" },
+          select: { id: true, publishPublicly: true },
+        },
+      },
+    });
+    const target = draft?.targets[0];
+    if (!draft || !target)
+      throw fail("DRAFT_NOT_FOUND", "New document draft not found", 404);
+    if (
+      !["ready", "in_progress"].includes(draft.status) ||
+      expired(draft.status, draft.expiresAt)
+    )
+      throw fail("DRAFT_NOT_WRITABLE", "This draft is read-only", 409);
+    if (target.publishPublicly === args.isPublic)
+      return { isPublic: args.isPublic };
+
+    await tx.draftDocumentTarget.update({
+      where: { id: target.id },
+      data: { publishPublicly: args.isPublic },
+    });
+    // A review from before the visibility change cannot publish the draft.
+    const workspaceRevision = draft.workspaceRevision + 1;
+    await tx.draft.update({
+      where: { id: draft.id },
+      data: {
+        workspaceRevision,
+        ...(draft.previewRevision === draft.workspaceRevision
+          ? { previewRevision: workspaceRevision }
+          : {}),
+      },
+    });
+    return { isPublic: args.isPublic };
+  });
 }
 
 export async function saveBrowserDraftDocument(
@@ -3264,7 +3353,11 @@ export async function createProposalEdit(
         400,
       );
     const document = await prisma.document.findFirst({
-      where: { id: docGuid, deletedAt: null },
+      where: {
+        id: docGuid,
+        deletedAt: null,
+        ...(await readableDocument(principal.userId)),
+      },
     });
     if (!document)
       throw fail("DOCUMENT_BASE_NOT_FOUND", "Document base not found", 404);
@@ -3318,6 +3411,8 @@ export async function writableEdit(editGuid: string, principal: Principal) {
     include: { candidate: true, savedEdit: true },
   });
   if (!edit) throw fail("EDIT_NOT_FOUND", "Proposal edit not found", 404);
+  if (edit.operation === "update")
+    await requireReadableDocument(edit.docGuid, principal.userId);
   if (
     !edit.savedEdit &&
     edit.expiresAt <= new Date() &&
@@ -3689,6 +3784,7 @@ export async function acceptProtocolProposal(
     let before: string;
     let parentVersion: number | null;
     let version: number;
+    let isPublic: boolean | undefined;
     if (proposal.operation === "create") {
       assertDocumentTypeAvailable(proposal.document.documentType);
       if (proposal.integrationStatus === "id_taken")
@@ -3709,6 +3805,18 @@ export async function acceptProtocolProposal(
       before = "";
       parentVersion = null;
       version = 1;
+      const target = proposal.draftId
+        ? await tx.draftDocumentTarget.findUnique({
+            where: {
+              draftId_docGuid: {
+                draftId: proposal.draftId,
+                docGuid: documentId,
+              },
+            },
+            select: { publishPublicly: true },
+          })
+        : null;
+      isPublic = target?.publishPublicly ?? false;
     } else {
       if (proposal.document.deletedAt)
         throw fail(
@@ -3765,6 +3873,7 @@ export async function acceptProtocolProposal(
         contentMyst: finalContent,
         contentSha256: sha256,
         currentRevisionNumber: version,
+        ...(isPublic === undefined ? {} : { isPublic }),
         deletedAt: null,
       },
     });

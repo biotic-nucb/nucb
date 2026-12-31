@@ -52,6 +52,7 @@ export async function documentsSearch(input: {
   const documents = await prisma.document.findMany({
     where: {
       deletedAt: null,
+      isPublic: true,
       ...(input.documentType ? { documentType: input.documentType } : {}),
       id: {
         notIn: HIDDEN_STYLE_GUIDE_IDS,
@@ -90,7 +91,7 @@ export async function documentsSearch(input: {
 
 export async function documentRead(docGuid: string) {
   const document = await prisma.document.findFirst({
-    where: { id: docGuid, deletedAt: null },
+    where: { id: docGuid, deletedAt: null, isPublic: true },
     select: {
       id: true,
       title: true,

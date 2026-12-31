@@ -22,6 +22,9 @@ function etag(hash: string) {
   return `"sha256-${hash}"`;
 }
 export async function assetRoutes(app: FastifyInstance) {
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("cache-control", "private, no-store");
+  });
   app.post(
     "/assets",
     { config: { rawBody: false } },
@@ -190,7 +193,7 @@ export async function assetRoutes(app: FastifyInstance) {
       const tag = etag(hash);
       reply
         .header("etag", tag)
-        .header("cache-control", "private, max-age=31536000, immutable")
+        .header("cache-control", "private, no-store")
         .header("x-content-type-options", "nosniff")
         .header(
           "content-disposition",

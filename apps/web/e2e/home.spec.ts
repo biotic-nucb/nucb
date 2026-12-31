@@ -23,6 +23,7 @@ const draft: WorkSummary = {
       title: "Shared document",
       operation: "update",
       publication: {
+        isPublic: true,
         ownerNames: ["Owner"],
         publishedAt: timestamp,
         pendingRevisionCount: 2,
@@ -33,6 +34,7 @@ const draft: WorkSummary = {
 const publication = {
   id: "doc_XRM845WSDE",
   title: "Community publication",
+  isPublic: true,
   documentType: "component",
   owner: "Owner",
   currentVersion: 3,
@@ -188,7 +190,8 @@ test("Home keeps work, published changes and discussions distinct and links dire
     "Type",
     "Owners",
     "Last publish",
-    "Pending proposals",
+    "Proposals",
+    "Public?",
   ]);
   await expect(
     page.getByRole("table", { name: "Work items" }).getByRole("columnheader"),
@@ -197,15 +200,16 @@ test("Home keeps work, published changes and discussions distinct and links dire
     "Type",
     "Owners",
     "Last publish",
-    "Pending proposals",
+    "Proposals",
+    "Public?",
     "Activity",
   ]);
   await expect(publicationRow).toHaveCSS(
     "background-color",
     "rgb(255, 255, 255)",
   );
-  const workRow = page
-    .getByRole("table", { name: "Work items" })
+  const workTable = page.getByRole("table", { name: "Work items" });
+  const workRow = workTable
     .getByRole("row")
     .filter({ hasText: draft.targets[0].title });
   await expect(
@@ -213,6 +217,18 @@ test("Home keeps work, published changes and discussions distinct and links dire
   ).toBeVisible();
   await expect(
     workRow.getByRole("cell", { name: "2", exact: true }),
+  ).toBeVisible();
+  await expect(
+    publicationRow.getByRole("cell", { name: "Y", exact: true }),
+  ).toBeVisible();
+  await expect(
+    workRow.getByRole("cell", { name: "Y", exact: true }),
+  ).toBeVisible();
+  await expect(
+    workTable
+      .getByRole("row")
+      .filter({ hasText: "Still waiting" })
+      .getByRole("cell", { name: "N", exact: true }),
   ).toBeVisible();
   const comments = page.getByRole("table", { name: "Your discussions" });
   await expect(comments.locator("tbody tr")).toHaveCSS(
@@ -245,7 +261,7 @@ test("Home keeps work, published changes and discussions distinct and links dire
     page.getByRole("link", { name: "View all discussions" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Publish all drafts" }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "New document" }).click();
   await expect(
@@ -283,6 +299,7 @@ test("document headers retain their sort as you page through the list", async ({
                 ...publication,
                 id: "alpha",
                 title: "Alpha",
+                isPublic: false,
                 pendingRevisionCount: 2,
               },
             ],
@@ -294,6 +311,12 @@ test("document headers retain their sort as you page through the list", async ({
   const table = page.getByRole("table", { name: "Documents", exact: true });
   const titles = table.getByRole("rowheader");
   await expect(titles).toHaveText(["Zebra", "Alpha"]);
+  await expect(
+    table
+      .getByRole("row")
+      .filter({ hasText: "Alpha" })
+      .getByRole("cell", { name: "N", exact: true }),
+  ).toBeVisible();
 
   const name = table.getByRole("columnheader", { name: "Name" });
   await name.getByRole("button").press("Enter");
@@ -301,7 +324,7 @@ test("document headers retain their sort as you page through the list", async ({
   await expect(titles).toHaveText(["Alpha", "Zebra"]);
 
   const proposals = table.getByRole("columnheader", {
-    name: "Pending proposals",
+    name: "Proposals",
   });
   await proposals.getByRole("button").click();
   await expect(name).not.toHaveAttribute("aria-sort");

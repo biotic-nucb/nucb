@@ -17,6 +17,7 @@ describe("arbitrary file attachments over HTTP", () => {
 
   beforeEach(async () => {
     stored = {};
+    vi.spyOn(prisma, "$queryRaw").mockResolvedValue([]);
     setAssetStoreForTests(new MemoryAssetStore());
     vi.spyOn(prisma.documentOwner, "findUnique").mockResolvedValue({
       userId,

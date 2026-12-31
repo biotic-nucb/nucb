@@ -74,6 +74,7 @@ integration("private saved manual edits", () => {
     expect(response.statusCode, response.body).toBe(201);
     const id = response.json().id as string;
     documents.push(id);
+    await prisma.document.update({ where: { id }, data: { isPublic: true } });
     return id;
   }
   const save = (

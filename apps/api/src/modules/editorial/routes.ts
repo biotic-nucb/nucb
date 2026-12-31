@@ -6,6 +6,7 @@ import {
   CreateAiDocumentEditDraft,
   CreateAiDocumentDraft,
   DocumentId,
+  DocumentVisibility,
   DraftId,
   CreateFakeEmail,
   CommentWordingChoices,
@@ -33,6 +34,7 @@ import {
   stageBrowserDraftAsset,
   combineDraftEdits,
   updateDraftPreviewComment,
+  updateDraftPublicationVisibility,
 } from "../protocol/service.js";
 import { CommentAnchor } from "@nucb/contracts";
 import { revokeGrant } from "../oauth/routes.js";
@@ -110,7 +112,9 @@ export async function editorialRoutes(app: FastifyInstance) {
     { schema: { params: Id } },
     async (request, reply) => {
       const principal = webPrincipal(request);
-      await draftForBrowser(request.params.id, principal, { allowShared: true });
+      await draftForBrowser(request.params.id, principal, {
+        allowShared: true,
+      });
       const file = await request.file({
         limits: { fileSize: 10 * 1024 * 1024, files: 1 },
       });
@@ -393,6 +397,28 @@ export async function editorialRoutes(app: FastifyInstance) {
         .send(
           await browserDraftPreview(webPrincipal(request), request.params.id),
         ),
+  );
+
+  app.patch<{
+    Params: Static<typeof PreviewDocumentParams>;
+    Body: Static<typeof DocumentVisibility>;
+  }>(
+    "/editorial-drafts/:id/preview/documents/:docGuid/visibility",
+    {
+      schema: {
+        params: PreviewDocumentParams,
+        body: DocumentVisibility,
+        response: { 200: DocumentVisibility },
+      },
+    },
+    async (request, reply) =>
+      reply.header("cache-control", "private, no-store").send(
+        await updateDraftPublicationVisibility(webPrincipal(request), {
+          draftGuid: request.params.id,
+          docGuid: request.params.docGuid,
+          isPublic: request.body.isPublic,
+        }),
+      ),
   );
 
   app.put<{

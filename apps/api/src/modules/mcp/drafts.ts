@@ -1,3 +1,4 @@
+import { readableDocument } from "../documents/visibility.js";
 import { prisma } from "@nucb/database";
 import type { DocumentTypeData } from "@nucb/contracts";
 import type { Principal } from "../../auth/principal.js";
@@ -34,13 +35,17 @@ export async function draftCreate(
   if (documentType) assertDocumentTypeAvailable(documentType);
   if (input.docGuid) {
     const document = await prisma.document.findFirst({
-      where: { id: input.docGuid, deletedAt: null },
+      where: {
+        id: input.docGuid,
+        deletedAt: null,
+        ...(await readableDocument(principal.userId)),
+      },
       select: { documentType: true },
     });
     if (!document) throw fail("DOCUMENT_NOT_FOUND", "Document not found", 404);
     documentType = document.documentType;
   }
-  await loadAuthoringContext([documentType!]);
+  await loadAuthoringContext([documentType!], principal.userId);
 
   const draft = await createDraft(principal, {
     instructions: input.instructions,

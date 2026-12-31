@@ -1,4 +1,4 @@
-import { mockWorkingDraft } from "./fixtures/working-draft.js";
+import { mockWorkingDraft, workingDraftId } from "./fixtures/working-draft.js";
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page, context }) => {
@@ -39,6 +39,7 @@ test.beforeEach(async ({ page, context }) => {
               id: "00000000-0000-4000-8000-000000000010",
               slug: "seed-germination-protocol",
               title: "Seed germination protocol",
+              isPublic: true,
               owner: "demoauthor, Ramos, Alex, Curators",
               ownerNames: ["demoauthor", "Ramos, Alex", "Curators"],
               documentType: "component",
@@ -85,7 +86,8 @@ test("lists documents and opens the streamlined new-document form", async ({
     "Type",
     "Owners",
     "Last publish",
-    "Pending proposals",
+    "Proposals",
+    "Public?",
   ]);
   const row = table
     .getByRole("row")
@@ -108,9 +110,12 @@ test("lists documents and opens the streamlined new-document form", async ({
 
   await page.getByRole("button", { name: "New document" }).click();
   await page.getByRole("link", { name: "Manual edit" }).click();
-  const notice = page.getByRole("region", { name: "Public posting reminder" });
-  await expect(notice).toContainText("Do not post information that is private");
-  await expect(notice).toHaveCSS("background-color", "rgb(255, 248, 218)");
+  await expect(
+    page.getByText("New documents start private.", { exact: false }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("switch", { name: "Public", exact: true }),
+  ).toHaveAttribute("aria-checked", "false");
   await expect(page.getByLabel("Title")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "New document" }),
@@ -582,8 +587,10 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await page.goto("/documents");
   await page.getByRole("button", { name: "New document" }).click();
   await page.getByRole("link", { name: "AI-assisted edit" }).click();
-  const notice = page.getByRole("region", { name: "Public posting reminder" });
-  await expect(notice).toContainText("Do not post information that is private");
+  const notice = page.getByText("New documents start private.", {
+    exact: false,
+  });
+  await expect(notice).toHaveCount(0);
   await expect(page.getByLabel("Document title")).toHaveCount(0);
   await expect(page.getByLabel("Brief for the agent")).toHaveCount(0);
   await page.getByLabel("Document type").selectOption("component");
@@ -591,7 +598,7 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await expect(
     page.locator(".page-heading").getByText(draftId, { exact: true }),
   ).toBeVisible();
-  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCount(0);
   await expect(
     page.getByRole("link", {
       name: "Help setting up your AI agent connection",
@@ -628,7 +635,9 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await page
     .getByRole("link", { name: "Manual agent sync", exact: true })
     .click();
-  await expect(page).toHaveURL(`/editorial-drafts/${draftId}/manual-agent-sync`);
+  await expect(page).toHaveURL(
+    `/editorial-drafts/${draftId}/manual-agent-sync`,
+  );
   const manualSection = page.getByRole("region", { name: "Manual agent sync" });
   await expect(
     manualSection.getByRole("heading", { name: "Suggested prompt" }),
@@ -664,9 +673,9 @@ test("creates, reviews, and publishes an AI-assisted document without an agent h
   await page.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(page.getByText("Review saved")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Publish reviewed changes" }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Publish reviewed changes" }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page).toHaveURL(`/documents/${documentId}`);
   await expect(
     page.getByRole("heading", {
@@ -767,6 +776,7 @@ const document = {
   createdAt: "2026-08-14T19:00:00.000Z",
   updatedAt: "2026-08-14T20:00:00.000Z",
   canEditDirectly: false,
+  isPublic: true,
 };
 
 test("handles a stale document URL after a database reset", async ({
@@ -1529,6 +1539,37 @@ test("keeps the preview stable while typing and renders after a pause", async ({
   await expect(paragraph).toHaveText("Latest edit");
 });
 
+test("changes document visibility from both pages without saving draft content", async ({
+  page,
+}) => {
+  const state = await mockWorkingDraft(page, {
+    documentId,
+    content: document.contentMyst,
+    hasWork: false,
+  });
+  const path = `/documents/${documentId}`;
+  const visibility = page.getByRole("switch", { name: "Public", exact: true });
+  await page.goto(path);
+  await expect(visibility).toHaveAttribute("aria-checked", "false");
+  await visibility.click();
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+  expect(state.isPublic).toBe(true);
+
+  await page.goto(`/editorial-drafts/${workingDraftId}/preview`);
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+
+  await page.goto(`${path}/edit`);
+  await expect(visibility).toHaveAttribute("aria-checked", "true");
+  const source = page.getByLabel("MyST source");
+  await source.fill("# Protocol\n\nUnsaved changes");
+  await visibility.click();
+  await expect(visibility).toHaveAttribute("aria-checked", "false");
+  await expect(source).toContainText("Unsaved changes");
+  expect(state.isPublic).toBe(false);
+  expect(state.saves).toHaveLength(0);
+  expect(state.publications).toHaveLength(0);
+});
+
 test("keeps document type fixed while editing", async ({ page }) => {
   await mockWorkingDraft(page, { documentId, content: document.contentMyst });
   await page.goto(`/documents/${documentId}/edit`);
@@ -1684,9 +1725,9 @@ test("reviews each hunk, autosaves, and publishes", async ({ page }) => {
   await autosave;
   await expect(page.getByText("Review saved")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Publish reviewed changes" }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Publish reviewed changes" }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page).toHaveURL(`/documents/${documentId}`);
 });
 
@@ -1818,7 +1859,8 @@ for (const hasCollision of [false, true])
       exact: true,
     });
     const publish = page.getByRole("button", {
-      name: "Publish reviewed changes",
+      name: "Publish",
+      exact: true,
     });
     const progress = page.getByRole("heading", { name: /changes reviewed/ });
     await expect(page.getByLabel("Review proposed MyST changes")).toBeVisible();

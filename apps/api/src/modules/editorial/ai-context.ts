@@ -1,3 +1,4 @@
+import { readableDocument } from "../documents/visibility.js";
 import {
   authoringReference,
   loadAuthoringContext,
@@ -164,9 +165,10 @@ export async function downloadAiContext(
     draftGuid,
     true,
   );
-  const { authoringGuide, specifications } = await loadAuthoringContext([
-    documentType,
-  ]);
+  const { authoringGuide, specifications } = await loadAuthoringContext(
+    [documentType],
+    principal.userId,
+  );
   const specification = specifications.get(documentType)!;
   const specificationId = specification.id;
   const authoringGuideFile = `context/${authoringGuide.id}.md`;
@@ -212,6 +214,7 @@ export async function downloadAiContext(
     where: {
       deletedAt: null,
       currentRevisionNumber: { gt: 0 },
+      AND: [await readableDocument(principal.userId)],
       OR: [{ id: { in: identities } }, { slug: { in: identities } }],
     },
   });

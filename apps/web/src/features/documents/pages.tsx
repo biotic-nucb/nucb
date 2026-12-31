@@ -4,8 +4,11 @@ import {
   RevertProvenance,
   type Comparison,
 } from "./revisions.js";
+import {
+  DocumentVisibilitySwitch,
+  PublicSwitch,
+} from "./DocumentVisibilitySwitch.js";
 import { DocumentHeader } from "./DocumentHeader.js";
-import { PublicPostingNotice } from "./PublicPostingNotice.js";
 import { DocumentOwners, NewDocumentOwners } from "./DocumentOwners.js";
 import {
   DocumentWorkSidebar,
@@ -47,6 +50,7 @@ import {
   type ChangeProposalReviewData,
   type ChangeProposalSummaryData,
   type CommentAnchorV1Data,
+  type CreateDocumentInput,
   type DocumentCommentData,
   type DocumentData,
   type DocumentTypeData,
@@ -256,8 +260,7 @@ function CommentsPanel({
     <aside className="comments-panel" aria-label="Document comments">
       <details ref={details} open>
         <summary>
-          Comments{" "}
-          <span className="comment-count">{openCount} open</span>
+          Comments <span className="comment-count">{openCount} open</span>
         </summary>
         <div className="form-actions comment-controls">
           <button
@@ -461,15 +464,12 @@ export function NewDocument() {
   const queryClient = useQueryClient();
   const work = useDocumentWorkSidebar();
   const [documentType, setDocumentType] = useState<DocumentTypeData | "">("");
+  const [isPublic, setIsPublic] = useState(false);
   const [contentMyst, setContentMyst] = useState(
     "# New document\n\nBegin writing here.\n",
   );
   const createDocument = useMutation({
-    mutationFn: (body: {
-      slug: string;
-      documentType: DocumentTypeData;
-      contentMyst: string;
-    }) =>
+    mutationFn: (body: CreateDocumentInput) =>
       api<DocumentData>("/documents", {
         method: "POST",
         body: JSON.stringify(body),
@@ -480,14 +480,16 @@ export function NewDocument() {
     mutationFn: ({
       documentType,
       contentMyst,
+      isPublic,
     }: {
       documentType: DocumentTypeData;
       contentMyst: string;
+      isPublic: boolean;
       openOwners?: boolean;
     }) =>
       api<SavedNewDocumentDraftData>("/documents/drafts", {
         method: "POST",
-        body: JSON.stringify({ documentType, contentMyst }),
+        body: JSON.stringify({ documentType, contentMyst, isPublic }),
       }),
     onSuccess: async (saved, { openOwners }) => {
       await Promise.all([
@@ -501,6 +503,7 @@ export function NewDocument() {
   });
   const busy = createDocument.isPending || saveForLater.isPending;
   const dirty =
+    isPublic ||
     Boolean(documentType) ||
     contentMyst !== "# New document\n\nBegin writing here.\n";
   useEffect(() => {
@@ -525,6 +528,7 @@ export function NewDocument() {
         .replace(/-$/, ""),
       documentType,
       contentMyst,
+      isPublic,
     });
   }
 
@@ -539,14 +543,13 @@ export function NewDocument() {
         ) {
           event.preventDefault();
           if (documentType && !busy)
-            saveForLater.mutate({ documentType, contentMyst });
+            saveForLater.mutate({ documentType, contentMyst, isPublic });
         }
       }}
     >
       <header ref={work.headingRef} className="document-work-heading">
         <DocumentBackNavigation to="/">← Home</DocumentBackNavigation>
       </header>
-      <PublicPostingNotice />
       {createDocument.isError ? (
         <ErrorNotice error={createDocument.error} />
       ) : null}
@@ -583,13 +586,22 @@ export function NewDocument() {
               title.
             </p>
             <div className="form-actions create-document-actions">
+              <PublicSwitch
+                isPublic={isPublic}
+                disabled={busy}
+                onChange={setIsPublic}
+              />
               <button
                 type="button"
                 className="button secondary"
                 disabled={busy || !documentType}
                 onClick={() => {
                   if (documentType)
-                    saveForLater.mutate({ documentType, contentMyst });
+                    saveForLater.mutate({
+                      documentType,
+                      contentMyst,
+                      isPublic,
+                    });
                 }}
               >
                 {saveForLater.isPending ? "Saving…" : "Save draft"}
@@ -600,16 +612,14 @@ export function NewDocument() {
                   busy || !documentType || !titleFromContent(contentMyst)
                 }
               >
-                {createDocument.isPending ? "Publishing…" : "Publish document"}
+                {createDocument.isPending ? "Publishing…" : "Publish"}
               </button>
               <Link className="button secondary" to="/documents">
                 Cancel
               </Link>
             </div>
             <p className="status-line">
-              Save draft keeps this draft private and adds it to Continue your
-              work on Home. Publish document makes it available in the document
-              library.
+              Save draft adds it to Continue your work on Home.
             </p>
           </form>
           <Suspense fallback={<p>Loading editor…</p>}>
@@ -621,7 +631,7 @@ export function NewDocument() {
               onSave={async (source) => {
                 if (!documentType || busy) return;
                 await saveForLater
-                  .mutateAsync({ documentType, contentMyst: source })
+                  .mutateAsync({ documentType, contentMyst: source, isPublic })
                   .catch(() => undefined);
               }}
               showSaveButton={false}
@@ -655,6 +665,7 @@ export function NewDocument() {
                   saveForLater.mutate({
                     documentType,
                     contentMyst,
+                    isPublic,
                     openOwners: true,
                   });
               }}
@@ -784,6 +795,7 @@ export function DocumentView() {
         }
         actions={
           <>
+            <DocumentVisibilitySwitch key={id} document={document.data} />
             <DocumentEditMenu
               label="Edit document"
               manualEditTo={`/documents/${id}/edit`}
@@ -1764,9 +1776,7 @@ export function ChangeProposalReview() {
             }
             onClick={() => completeReview.mutate(noChanges)}
           >
-            {noChanges
-              ? "Finish review without changes"
-              : "Publish reviewed changes"}
+            {noChanges ? "Finish review without changes" : "Publish"}
           </button>
           {unresolved ? (
             <small>

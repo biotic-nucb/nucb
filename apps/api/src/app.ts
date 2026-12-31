@@ -15,6 +15,7 @@ import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyError } from "fastify";
 import { prisma } from "@nucb/database";
 import { ownershipRoutes } from "./modules/documents/ownership-routes.js";
+import { requireReadableDocument } from "./modules/documents/visibility.js";
 import { documentRoutes } from "./modules/documents/routes.js";
 import { savedEditRoutes } from "./modules/documents/saved-edits.js";
 import { commentRoutes } from "./modules/comments/routes.js";
@@ -30,7 +31,7 @@ import { authRoutes } from "./auth/routes.js";
 import { devUserRoutes, devUserSwitchingEnabled } from "./auth/dev-users.js";
 import { backupSentinelRoutes } from "./modules/backup-sentinels/routes.js";
 import { authenticateWebRequest, rawSessionToken } from "./auth/session.js";
-import { fail } from "./auth/principal.js";
+import { fail, webPrincipal } from "./auth/principal.js";
 
 type ApplicationError = FastifyError & {
   documentId?: string;
@@ -315,6 +316,19 @@ export function buildApp() {
     app.register(devUserRoutes, { prefix: "/api/v1/auth/dev" });
   app.register(
     async (api) => {
+      api.addHook("preHandler", async (request, reply) => {
+        const url = request.routeOptions.url;
+        if (!url || !/^\/api\/v1\/documents\/:id(?:\/|$)/.test(url)) return;
+        reply.header("cache-control", "private, no-store");
+        const { id } = request.params as { id: string };
+        // The document GET filters in its own query. All nested routes share this gate.
+        if (
+          url === "/api/v1/documents/:id" &&
+          ["GET", "HEAD"].includes(request.method)
+        )
+          return;
+        await requireReadableDocument(id, webPrincipal(request).userId);
+      });
       api.register(documentRoutes);
       api.register(ownershipRoutes);
       api.register(homeRoutes);

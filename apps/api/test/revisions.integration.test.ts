@@ -88,8 +88,10 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
         },
       });
       expect(response.statusCode, response.body).toBe(201);
-      documents.push(response.json().id);
-      return response.json().id as string;
+      const id = response.json().id as string;
+      documents.push(id);
+      await prisma.document.update({ where: { id }, data: { isPublic: true } });
+      return id;
     }
     async function update(
       id: string,

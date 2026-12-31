@@ -14,7 +14,6 @@ import {
 import { AgentMcpWorkflow } from "../editorial/AgentSetupInstructions.js";
 import { api, mcpUrl, ApiError } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.js";
-import { PublicPostingNotice } from "./PublicPostingNotice.js";
 
 type ListResponse<T> = { items: T[] };
 type UserSummary = { id: string; displayName: string };
@@ -212,7 +211,14 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
   }
 
   return (
-    <main id="main-content" className="narrow editorial-page">
+    <main
+      id="main-content"
+      className={
+        editing
+          ? "narrow editorial-page"
+          : "narrow editorial-page ai-new-document"
+      }
+    >
       <DocumentBackNavigation to={editing ? `/documents/${document?.id}` : "/"}>
         {editing ? "← Back to document" : "← Home"}
       </DocumentBackNavigation>
@@ -226,7 +232,6 @@ function AiDocumentDraftSetup({ document }: { document?: DocumentData }) {
           </p>
         </div>
       ) : null}
-      {!editing ? <PublicPostingNotice /> : null}
       {create.isError ? (
         <div className="notice error" role="alert">
           <strong>Unable to create the AI document draft.</strong>
@@ -293,7 +298,14 @@ function AiDocumentWorkspace({
   editing: boolean;
 }) {
   return (
-    <main id="main-content" className="narrow editorial-page">
+    <main
+      id="main-content"
+      className={
+        editing
+          ? "narrow editorial-page"
+          : "narrow editorial-page ai-new-document"
+      }
+    >
       <DocumentBackNavigation to={editing ? `/documents/${document.id}` : "/"}>
         {editing ? "← Back to document" : "← Home"}
       </DocumentBackNavigation>
@@ -315,7 +327,6 @@ function AiDocumentWorkspace({
           </p>
         ) : null}
       </div>
-      {!editing ? <PublicPostingNotice /> : null}
       <AgentMcpWorkflow mcpUrl={mcpUrl()} draftId={draftId} inline={editing} />
       <div className="form-actions">
         <Link className="button" to={`/editorial-drafts/${draftId}/preview`}>

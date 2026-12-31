@@ -279,7 +279,7 @@ button.problem-report-link {
   width: min(760px, calc(100% - 2rem));
 }
 
-.narrow:where(:has(> .public-posting-notice)) {
+.narrow.ai-new-document {
   width: min(64rem, calc(100% - 2rem));
 }
 
@@ -544,6 +544,12 @@ button.problem-report-link {
 .comment-filter span {
   display: inline;
 }
+.document-visibility-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .comment-filter input[type="checkbox"] {
   width: 0.9rem;
   height: 0.9rem;

@@ -49,7 +49,13 @@ integration("equal document owners and access changes", () => {
       headers: { cookie: cookies[index], ...options.headers },
     });
   const source = "# Shared document\n\nOriginal source.\n";
-  async function createDocument() {
+  const setPublic = (index: number, id: string, isPublic: boolean) =>
+    request(index, {
+      method: "PATCH",
+      url: `/api/v1/documents/${id}/visibility`,
+      payload: { isPublic },
+    });
+  async function createDocument({ isPublic = true } = {}) {
     const result = await request(0, {
       method: "POST",
       url: "/api/v1/documents",
@@ -62,6 +68,10 @@ integration("equal document owners and access changes", () => {
     expect(result.statusCode, result.body).toBe(201);
     const document = result.json();
     documents.push(document.id);
+    if (isPublic) {
+      const visibility = await setPublic(0, document.id, true);
+      expect(visibility.statusCode, visibility.body).toBe(200);
+    }
     return document;
   }
   async function share(documentId: string, from = 0, to = 1) {
@@ -155,6 +165,52 @@ integration("equal document owners and access changes", () => {
       where: { OR: [{ id: { in: ids } }, { email: inviteEmail }] },
     });
     setAssetStoreForTests(undefined);
+  });
+
+  it("keeps new documents private and lets co-owners change visibility", async () => {
+    const document = await createDocument({ isPublic: false });
+    expect(document).toMatchObject({ isPublic: false, currentVersion: 1 });
+    const { id } = document;
+    const url = `/api/v1/documents/${id}`;
+    const raw = `/documents/${id}.md`;
+    const history = `/documents/${id}/versions/1/${id}.md`;
+    const paths = [url, `${url}/revisions`, `${url}/comments`, raw, history];
+    for (const path of paths) {
+      expect((await request(0, { url: path })).statusCode, path).toBe(200);
+      expect((await request(2, { url: path })).statusCode, path).toBe(404);
+    }
+    expect((await app.inject({ url: raw })).statusCode).toBe(404);
+    expect((await app.inject({ url: history })).statusCode).toBe(404);
+    for (const path of ["/api/v1/documents", "/api/v1/home/publications"]) {
+      const owned = await request(0, { url: path });
+      const unrelated = await request(2, { url: path });
+      expect(owned.json().items).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id })]),
+      );
+      expect(unrelated.json().items).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ id })]),
+      );
+    }
+
+    await coown(id);
+    expect((await setPublic(1, id, true)).json()).toEqual({ isPublic: true });
+    expect((await request(2, { url })).json()).toMatchObject({
+      isPublic: true,
+      currentVersion: 1,
+    });
+    expect((await setPublic(2, id, false)).statusCode).toBe(403);
+    const published = await app.inject({ url: raw });
+    expect(published.statusCode).toBe(200);
+    expect(published.headers["cache-control"]).toBe("private, no-store");
+    expect((await app.inject({ url: history })).statusCode).toBe(200);
+
+    expect((await setPublic(1, id, false)).json()).toEqual({ isPublic: false });
+    expect((await app.inject({ url: raw })).statusCode).toBe(404);
+    expect((await app.inject({ url: history })).statusCode).toBe(404);
+    expect((await request(1, { url })).json()).toMatchObject({
+      isPublic: false,
+      currentVersion: 1,
+    });
   });
 
   it("resolves one owner field and lists each effective owner once in name order", async () => {
@@ -490,6 +546,20 @@ integration("equal document owners and access changes", () => {
       url: `/api/v1/documents/${document.id}`,
     });
     expect(stillOwner.json().canEditDirectly).toBe(true);
+    expect((await setPublic(1, document.id, false)).json()).toEqual({
+      isPublic: false,
+    });
+    expect(
+      (await request(2, { url: `/api/v1/documents/${document.id}` }))
+        .statusCode,
+    ).toBe(404);
+    const groupLibrary = await request(1, { url: "/api/v1/home/publications" });
+    expect(groupLibrary.json().items).toContainEqual(
+      expect.objectContaining({ id: document.id }),
+    );
+    expect((await setPublic(1, document.id, true)).json()).toEqual({
+      isPublic: true,
+    });
     expect((await remove(0, `groups/${group.id}`)).statusCode).toBe(204);
     const noLongerOwner = await request(1, {
       method: "GET",

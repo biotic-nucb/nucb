@@ -52,6 +52,7 @@ integration("Work First summaries", () => {
     docs.push(id);
     await prisma.document.create({
       data: {
+        isPublic: true,
         id,
         slug: id,
         title: `${prefix} ${docs.length}`,
@@ -190,6 +191,7 @@ integration("Work First summaries", () => {
         .sort(),
     ).toEqual([mixed, revision].sort());
     const publication = {
+      isPublic: true,
       ownerNames: ["Home user 1"],
       publishedAt: oldTime.toISOString(),
       pendingRevisionCount: 0,
@@ -613,6 +615,29 @@ integration("Work First summaries", () => {
         false,
       );
     }
+    const visibility = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/documents/${id}/visibility`,
+      headers: headers(),
+      payload: { isPublic: false },
+    });
+    expect(visibility.statusCode, visibility.body).toBe(200);
+    const search = `/home/publications?q=${query}&limit=100`;
+    expect((await get<PublicationSummary>(search)).items).toContainEqual(
+      expect.objectContaining({ id, isPublic: false }),
+    );
+    expect((await get<PublicationSummary>(search, 1)).items).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
+    const work = await get<WorkSummary>("/home/work?filter=saved-edits");
+    expect(work.items).toContainEqual(
+      expect.objectContaining({
+        savedEdit: expect.objectContaining({
+          id: saved.id,
+          publication: expect.objectContaining({ isPublic: false }),
+        }),
+      }),
+    );
     await prisma.documentSavedEdit.delete({ where: { id: saved.id } });
     const after = await get<PublicationSummary>(
       `/home/publications?q=${query}&limit=100`,

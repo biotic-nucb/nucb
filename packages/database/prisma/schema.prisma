@@ -170,6 +170,7 @@ model Document {
   slug                  String                        @unique
   title                 String
   documentType          DocumentType                  @map("document_type")
+  isPublic              Boolean                       @default(false) @map("is_public")
   contentMyst           String                        @default("") @map("content_myst")
   contentSha256         String                        @default("") @map("content_sha256")
   currentRevisionNumber Int                           @default(1) @map("current_version_number")
@@ -817,6 +818,7 @@ model DraftDocumentTarget {
   docGuid               String                  @map("doc_guid") @db.VarChar(14)
   operation             String
   documentType          DocumentType?           @map("document_type")
+  publishPublicly       Boolean                 @default(false) @map("publish_publicly")
   baseVersion           Int?                    @map("base_version")
   commentsInitializedAt DateTime?               @map("comments_initialized_at")
   commentPolicy         String?                 @map("comment_policy")

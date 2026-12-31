@@ -78,9 +78,7 @@ test("publishes all discovered drafts across pages and refreshes Home", async ({
   );
   await page.goto("/");
   const bulk = page.getByRole("region", { name: "Continue your work" });
-  await bulk
-    .getByRole("button", { name: "Publish all drafts", exact: true })
-    .click();
+  await bulk.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(bulk.getByRole("button", { name: /Publishing/ })).toBeDisabled();
   releasePublication();
   await expect(bulk.getByRole("status")).toHaveText("Published 3 documents.");
@@ -89,7 +87,7 @@ test("publishes all discovered drafts across pages and refreshes Home", async ({
     page.getByText("No unfinished work.", { exact: true }),
   ).toBeVisible();
   await expect(
-    bulk.getByRole("button", { name: "Publish all drafts", exact: true }),
+    bulk.getByRole("button", { name: "Publish", exact: true }),
   ).toBeDisabled();
   expect(accepted).toHaveLength(3);
 });
@@ -128,9 +126,7 @@ test("reports unfinished drafts and publication failures while publishing remain
   });
   await page.goto("/");
   const bulk = page.getByRole("region", { name: "Continue your work" });
-  await bulk
-    .getByRole("button", { name: "Publish all drafts", exact: true })
-    .click();
+  await bulk.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(bulk.getByRole("status")).toContainText(
     "Published 1 document. 2 drafts need attention.",
   );
@@ -144,6 +140,6 @@ test("reports unfinished drafts and publication failures while publishing remain
       .getByRole("link", { name: "Document draft_stale" }),
   ).toHaveAttribute("href", "/editorial-drafts/draft_stale/preview");
   await expect(
-    bulk.getByRole("button", { name: "Publish all drafts", exact: true }),
+    bulk.getByRole("button", { name: "Publish", exact: true }),
   ).toBeEnabled();
 });

@@ -10,6 +10,10 @@ import {
   type DiscussionSummary,
 } from "@nucb/contracts";
 import { fail, webPrincipal } from "../../auth/principal.js";
+import {
+  documentOwnerSql,
+  readableDocumentSql,
+} from "../documents/visibility.js";
 import { HIDDEN_STYLE_GUIDE_IDS } from "../documents/type-availability.js";
 
 const Query = Type.Object({
@@ -71,6 +75,7 @@ const publishedRevision = Prisma.sql`
   ) r ON true
 `;
 const documentPublicationDetails = Prisma.sql`
+  d.is_public AS "isPublic",
   ARRAY(
     SELECT name FROM (
       SELECT 0 AS kind, u.display_name AS name, o.added_at, o.user_id AS id
@@ -84,7 +89,7 @@ const documentPublicationDetails = Prisma.sql`
   (SELECT count(*)::int FROM document_change_proposals p WHERE p.document_id = d.id AND p.status = 'open') AS "pendingRevisionCount"
 `;
 
-async function workPublications(items: WorkSummary[]) {
+async function workPublications(items: WorkSummary[], userId: string) {
   const ids = [
     ...new Set(
       items.flatMap((item) =>
@@ -106,9 +111,10 @@ async function workPublications(items: WorkSummary[]) {
         }
       >
     >(Prisma.sql`
+      ${userGroupMemberships(userId)}
       SELECT d.id, ${documentPublicationDetails} FROM documents d
       ${publishedRevision}
-      WHERE d.id IN (${Prisma.join(ids)}) AND ${available()}
+      WHERE d.id IN (${Prisma.join(ids)}) AND ${available()} AND ${readableDocumentSql(userId)}
     `);
     for (const { id, ...row } of rows) {
       publications.set(id, {
@@ -131,13 +137,14 @@ export async function homeRoutes(app: FastifyInstance) {
       const user = webPrincipal(request);
       const limit = request.query.limit ?? 30;
       const after = cursor(request.query.cursor);
-      const shared = request.query.ownedOnly ? Prisma.empty : Prisma.sql`
+      const shared = request.query.ownedOnly
+        ? Prisma.empty
+        : Prisma.sql`
         OR EXISTS (
           SELECT 1 FROM draft_owners owner
           WHERE owner.draft_id = w.id AND owner.user_id = ${user.userId}::uuid
         )
         OR EXISTS (
-          ${userGroupMemberships(user.userId)}
           SELECT 1 FROM draft_group_owners owner JOIN memberships ON memberships.id = owner.group_id
           WHERE owner.draft_id = w.id
         )
@@ -152,7 +159,7 @@ export async function homeRoutes(app: FastifyInstance) {
           identity: string;
         }>
       >(Prisma.sql`
-      WITH work AS (
+      ${userGroupMemberships(user.userId)}, work AS (
         SELECT 'draft:' || w.id AS identity,
           CASE WHEN ${request.query.order === "recent"} THEN 0
             WHEN w.review_status IN ('awaiting_review', 'approved') AND w.preview_revision IS NOT NULL AND t.candidates > 0 THEN 0 ELSE 1 END AS priority,
@@ -187,7 +194,7 @@ export async function homeRoutes(app: FastifyInstance) {
         WHERE (w.assigned_to = ${user.userId}::uuid ${shared}) AND w.status IN ('ready', 'in_progress')
           AND (w.expires_at IS NULL OR w.expires_at > now())
           AND NOT EXISTS (SELECT 1 FROM draft_document_targets x JOIN documents d ON d.id = x.doc_guid
-            WHERE x.draft_id = w.id AND (d.deleted_at IS NOT NULL OR d.id IN (${Prisma.join(HIDDEN_STYLE_GUIDE_IDS)})))
+            WHERE x.draft_id = w.id AND (NOT (${available()}) OR NOT ${readableDocumentSql(user.userId)}))
           AND NOT EXISTS (SELECT 1 FROM draft_document_targets x WHERE x.draft_id = w.id AND x.operation = 'update'
             AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = x.doc_guid))
         UNION ALL
@@ -196,7 +203,7 @@ export async function homeRoutes(app: FastifyInstance) {
             'reviewStatus', NULL, 'reviewable', false, 'href', '/documents/' || d.id || '/edit?saved=' || s.id || '&version=' || s.row_version, 'targets', '[]'::jsonb,
             'savedEdit', jsonb_build_object('documentId', d.id, 'id', s.id, 'rowVersion', s.row_version))
         FROM document_saved_edits s JOIN documents d ON d.id = s.document_id
-        WHERE s.user_id = ${user.userId}::uuid AND ${available()}
+        WHERE s.user_id = ${user.userId}::uuid AND ${available()} AND ${readableDocumentSql(user.userId)}
       ) SELECT * FROM work WHERE true
         ${request.query.filter === "drafts" ? Prisma.sql`AND item->>'kind' = 'draft'` : request.query.filter === "saved-edits" ? Prisma.sql`AND item->>'kind' = 'saved-edits'` : Prisma.empty}
         ${after ? Prisma.sql`AND (priority > ${after.priority} OR (priority = ${after.priority} AND (updated < ${new Date(after.time)} OR (updated = ${new Date(after.time)} AND identity > ${after.id}))))` : Prisma.empty}
@@ -207,7 +214,7 @@ export async function homeRoutes(app: FastifyInstance) {
         reviewable: Boolean(row.item.reviewable),
         updatedAt: row.updated.toISOString(),
       }));
-      const publications = await workPublications(items);
+      const publications = await workPublications(items, user.userId);
       for (const item of items) {
         if (item.savedEdit) {
           item.savedEdit.publication = publications.get(
@@ -249,7 +256,7 @@ export async function homeRoutes(app: FastifyInstance) {
           }
         >
       >(Prisma.sql`
-      ${mine ? userGroupMemberships(user.userId) : Prisma.empty}
+      ${userGroupMemberships(user.userId)}
       SELECT d.id, d.title, d.document_type AS "documentType", ${documentPublicationDetails},
         d.current_version_number AS "currentVersion", COALESCE(r.revision_number, 1) AS "publishedVersion",
         actor.display_name AS actor, contributor.display_name AS contributor, r.change_summary AS "changeSummary",
@@ -261,14 +268,7 @@ export async function homeRoutes(app: FastifyInstance) {
       LEFT JOIN document_change_proposals p ON p.id = r.change_proposal_id
       LEFT JOIN users contributor ON contributor.id = p.created_by AND p.created_by <> r.created_by
       WHERE ${available()}
-        ${
-          mine
-            ? Prisma.sql`AND (
-          EXISTS (SELECT 1 FROM document_owners o WHERE o.document_id = d.id AND o.user_id = ${user.userId}::uuid)
-          OR EXISTS (SELECT 1 FROM document_group_owners o JOIN memberships ON memberships.id = o.group_id WHERE o.document_id = d.id)
-        )`
-            : Prisma.empty
-        }
+        AND ${mine ? documentOwnerSql(user.userId) : readableDocumentSql(user.userId)}
         ${request.query.q?.trim() ? Prisma.sql`AND strpos(lower(d.title), lower(${request.query.q.trim()})) > 0` : Prisma.empty}
         ${request.query.type ? Prisma.sql`AND d.document_type::text = ${request.query.type}` : Prisma.empty}
         ${after ? (library ? Prisma.sql`AND d.id > ${after.id}` : Prisma.sql`AND (date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) < ${new Date(after.time)} OR (date_trunc('milliseconds', COALESCE(r.created_at, d.created_at)) = ${new Date(after.time)} AND d.id > ${after.id}))`) : Prisma.empty}
@@ -325,14 +325,10 @@ export async function homeRoutes(app: FastifyInstance) {
           FROM document_comments c
           JOIN documents d ON d.id = c.document_id
           CROSS JOIN LATERAL (
-            SELECT EXISTS (
-              SELECT 1 FROM document_owners o WHERE o.document_id = d.id AND o.user_id = ${userId}::uuid
-            ) OR EXISTS (
-              SELECT 1 FROM document_group_owners o JOIN memberships ON memberships.id = o.group_id
-              WHERE o.document_id = d.id
-            ) AS is_owner
+            SELECT ${documentOwnerSql(userId)} AS is_owner
           ) ownership
           WHERE ${!draftOnly} AND c.disposition = 'open' AND ${available()}
+            AND (d.is_public OR ownership.is_owner)
             AND (${all} OR c.created_by = ${userId}::uuid OR ownership.is_owner)
           UNION ALL
           -- Draft previews require assignment. Inherited comments already have a published record.
@@ -350,7 +346,7 @@ export async function homeRoutes(app: FastifyInstance) {
             AND (w.expires_at IS NULL OR w.expires_at > now())
             AND c.disposition = 'open' AND c.origin = 'draft'
             AND target.doc_guid NOT IN (${Prisma.join(HIDDEN_STYLE_GUIDE_IDS)})
-            AND d.deleted_at IS NULL AND (target.operation = 'create' OR d.id IS NOT NULL)
+            AND d.deleted_at IS NULL AND (target.operation = 'create' OR (d.id IS NOT NULL AND ${readableDocumentSql(userId)}))
         )
         SELECT c.id, c.body, c.created_at AS "createdAt", c.document_id AS "documentId",
           c.title AS "documentTitle", c.document_type AS "documentType", c.draft_id AS "draftId",

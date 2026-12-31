@@ -1,3 +1,4 @@
+import { readableDocument } from "../documents/visibility.js";
 import { prisma } from "@nucb/database";
 import type { CommentAnchorV1Data } from "@nucb/contracts";
 import { fail, requireScope, type Principal } from "../../auth/principal.js";
@@ -18,7 +19,11 @@ export async function documentCommentsRead(
 ) {
   requireScope(principal, "documents:read");
   const doc = await prisma.document.findFirst({
-    where: { id: input.docGuid, deletedAt: null },
+    where: {
+      id: input.docGuid,
+      deletedAt: null,
+      ...(await readableDocument(principal.userId)),
+    },
     select: { id: true },
   });
   if (!doc) throw fail("DOCUMENT_NOT_FOUND", "Document not found", 404);
@@ -53,7 +58,11 @@ export async function documentCommentCreate(
   let anchor: CommentAnchorV1Data | null = null;
   if (input.quote !== undefined) {
     const doc = await prisma.document.findFirst({
-      where: { id: input.docGuid, deletedAt: null },
+      where: {
+        id: input.docGuid,
+        deletedAt: null,
+        ...(await readableDocument(principal.userId)),
+      },
     });
     if (!doc) throw fail("DOCUMENT_NOT_FOUND", "Document not found", 404);
     if (doc.currentRevisionNumber !== input.baseRevision)

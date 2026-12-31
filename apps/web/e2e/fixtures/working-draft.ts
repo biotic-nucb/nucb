@@ -22,6 +22,7 @@ export async function mockWorkingDraft(
     revision: options.revision ?? 1,
     workspaceRevision: options.revision ?? 1,
     publishedVersion: 3,
+    isPublic: false,
     closed: false,
     discarded: false,
     hasWork: options.hasWork ?? true,
@@ -47,6 +48,7 @@ export async function mockWorkingDraft(
     contentMyst: state.published,
     currentVersion: state.publishedVersion,
     canEditDirectly: options.owner !== false,
+    isPublic: state.isPublic,
     createdAt: "2026-10-22T12:00:00Z",
     updatedAt: "2026-10-22T12:00:00Z",
   });
@@ -159,6 +161,10 @@ export async function mockWorkingDraft(
             : null,
         },
       });
+    }
+    if (path === `/documents/${docId}/visibility` && method === "PATCH") {
+      state.isPublic = route.request().postDataJSON().isPublic;
+      return route.fulfill({ json: { isPublic: state.isPublic } });
     }
     if (path === `/documents/${docId}`) {
       if (method === "PATCH") {

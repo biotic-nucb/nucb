@@ -40,6 +40,7 @@ async function ensureDocument(
   await db.document.create({
     data: {
       ...input,
+      isPublic: true,
       contentSha256: hash(input.contentMyst),
       createdBy: SYSTEM_USER_ID,
       revisions: {

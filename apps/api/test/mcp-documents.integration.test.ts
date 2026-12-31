@@ -61,6 +61,7 @@ integration("MCP published-document discovery", () => {
     await database.prisma.document.createMany({
       data: documents.map((document, index) => ({
         ...document,
+        isPublic: true,
         id: ids[index]!,
         slug: `${prefix}-${index}`,
         createdBy: userId,
@@ -235,6 +236,26 @@ integration("MCP published-document discovery", () => {
     await expect(service.documentRead(ids[3]!)).rejects.toMatchObject({
       code: "DOCUMENT_NOT_FOUND",
     });
+  });
+
+  it("omits an owner-only published document from discovery", async () => {
+    const id = ids[0]!;
+    await database.prisma.document.update({
+      where: { id },
+      data: { isPublic: false },
+    });
+    try {
+      const results = await service.documentsSearch({ query: id });
+      expect(results.items).toEqual([]);
+      await expect(service.documentRead(id)).rejects.toMatchObject({
+        code: "DOCUMENT_NOT_FOUND",
+      });
+    } finally {
+      await database.prisma.document.update({
+        where: { id },
+        data: { isPublic: true },
+      });
+    }
   });
 
   it("detects corrupted source content rather than returning it", async () => {

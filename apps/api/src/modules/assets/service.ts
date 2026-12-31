@@ -1,3 +1,4 @@
+import { readableDocument } from "../documents/visibility.js";
 import { validateContentViewers } from "../viewers/service.js";
 import {
   assetFileExtension,
@@ -817,7 +818,11 @@ export async function ingestAsset(args: {
   await ensureAssetCreator(args.principal);
   if (args.stagingDocumentId) {
     const document = await prisma.document.findFirst({
-      where: { id: args.stagingDocumentId, deletedAt: null },
+      where: {
+        id: args.stagingDocumentId,
+        deletedAt: null,
+        ...(await readableDocument(args.principal.userId)),
+      },
     });
     if (!document)
       throw fail("ASSET_NOT_FOUND", "Staging document not found", 404);
@@ -1071,14 +1076,24 @@ export async function loadAuthorizedAsset(
   assetId: string,
 ) {
   const asset = await prisma.asset.findFirst({
-    where: { id: assetId, status: "ready" },
+    where: {
+      id: assetId,
+      status: "ready",
+      OR: [
+        {
+          createdBy: principal.userId,
+          references: { none: { referenceKind: "revision" } },
+        },
+        {
+          references: {
+            some: { document: await readableDocument(principal.userId) },
+          },
+        },
+      ],
+    },
     include: { references: true },
   });
-  if (
-    !asset ||
-    (asset.createdBy !== principal.userId && !asset.references.length)
-  )
-    throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
+  if (!asset) throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
   return asset;
 }
 

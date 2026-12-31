@@ -107,6 +107,7 @@ export async function viewerRoutes(app: FastifyInstance) {
       const rows = await prisma.document.findMany({
         where: {
           deletedAt: null,
+          isPublic: true,
           currentRevisionNumber: { gte: 1 },
           ...(q.cursor ? { id: { gt: q.cursor } } : {}),
         },

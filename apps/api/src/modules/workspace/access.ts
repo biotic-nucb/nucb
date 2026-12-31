@@ -50,6 +50,16 @@ const ended = () =>
     403,
   );
 
+async function hasPrivateTarget(draftId: string, db: Db) {
+  const [result] = await db.$queryRaw<Array<{ blocked: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM draft_document_targets t JOIN documents d ON d.id = t.doc_guid
+      WHERE t.draft_id = ${draftId} AND NOT d.is_public
+    ) AS blocked
+  `;
+  return result?.blocked === true;
+}
+
 async function validGrant(id: string, db: Db = prisma) {
   const grant = await db.draftWorkspaceGrant.findUnique({
     where: { id },
@@ -64,6 +74,7 @@ async function validGrant(id: string, db: Db = prisma) {
     (grant.draft.expiresAt && grant.draft.expiresAt <= new Date())
   )
     throw ended();
+  if (await hasPrivateTarget(grant.draftId, db)) throw ended();
   if (grant.mcpClientGrantId) {
     const parent = await db.mcpClientGrant.findUnique({
       where: { id: grant.mcpClientGrantId },
@@ -107,7 +118,22 @@ export async function assertWorkspaceAccess(
   return grant;
 }
 
-export async function issueWorkspaceLink(p: Principal, draftId: string) {
+type WorkspaceLink = { grantId: string; workspaceUrl: string };
+
+export function issueWorkspaceLink(
+  p: Principal,
+  draftId: string,
+): Promise<WorkspaceLink>;
+export function issueWorkspaceLink(
+  p: Principal,
+  draftId: string,
+  options: { skipPrivate: true },
+): Promise<WorkspaceLink | undefined>;
+export async function issueWorkspaceLink(
+  p: Principal,
+  draftId: string,
+  { skipPrivate = false } = {},
+) {
   if (p.channel === "draft-workspace") throw ended();
   if (p.channel === "mcp") requireScope(p, "drafts:read");
   const secret = randomBytes(32).toString("base64url");
@@ -125,6 +151,14 @@ export async function issueWorkspaceLink(p: Principal, draftId: string) {
       (draft.expiresAt && draft.expiresAt <= new Date())
     )
       throw ended();
+    if (await hasPrivateTarget(draftId, tx)) {
+      if (skipPrivate) return null;
+      throw fail(
+        "PRIVATE_DOCUMENT",
+        "Sign-in as a document owner is required for this draft",
+        403,
+      );
+    }
     if (p.channel === "mcp") {
       if (
         !p.clientGrantId ||
@@ -157,6 +191,7 @@ export async function issueWorkspaceLink(p: Principal, draftId: string) {
       },
     });
   });
+  if (!grant) return;
   return {
     grantId: grant.id,
     workspaceUrl: `${workspaceOrigin()}/workspace/${draftId}#key=${secret}`,

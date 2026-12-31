@@ -1,4 +1,8 @@
 import {
+  readableDocument,
+  requireReadableDocument,
+} from "../documents/visibility.js";
+import {
   hasOwner,
   ownerSummaries,
   ownershipInclude,
@@ -124,6 +128,10 @@ export async function loadAssignedDraft(
     where: {
       ...draftIdentityWhere(draftId),
       assignedTo: principal.userId,
+      OR: [
+        { documentId: null },
+        { document: await readableDocument(principal.userId) },
+      ],
       guide: { deletedAt: null },
     },
     include: draftInclude,
@@ -157,7 +165,14 @@ export async function createFakeEmail(
   const draft = await prisma.$transaction(async (tx) => {
     const [document, guide, assignee] = await Promise.all([
       tx.document.findFirst({
-        where: { id: input.documentId, deletedAt: null },
+        where: {
+          id: input.documentId,
+          deletedAt: null,
+          AND: [
+            await readableDocument(principal.userId, tx),
+            await readableDocument(input.assignedTo, tx),
+          ],
+        },
       }),
       tx.editorialGuide.findFirst({
         where: { id: input.guideId, deletedAt: null },
@@ -307,6 +322,7 @@ export async function createAiDocumentDraft(
       createdAt: now,
       updatedAt: now,
       canEditDirectly: false,
+      isPublic: false,
     },
     draft: {
       draftId: draft.id,
@@ -345,7 +361,14 @@ export async function createAiDocumentEditDraft(
     });
     const [document, guide, assignee] = await Promise.all([
       tx.document.findFirst({
-        where: { id: input.documentId, deletedAt: null },
+        where: {
+          id: input.documentId,
+          deletedAt: null,
+          AND: [
+            await readableDocument(principal.userId, tx),
+            await readableDocument(input.assignedTo, tx),
+          ],
+        },
       }),
       tx.editorialGuide.findFirst({
         where: { id: input.guideId, deletedAt: null },
@@ -418,6 +441,7 @@ export async function createAiDocumentEditDraft(
       createdAt: draftDocument.createdAt.toISOString(),
       updatedAt: draftDocument.updatedAt.toISOString(),
       canEditDirectly: await hasOwner(draftDocument, principal.userId),
+      isPublic: draftDocument.isPublic,
     },
     draft: {
       draftId: draft.id,
@@ -459,6 +483,8 @@ export async function openDraftLink(
       "This link was issued to another prototype user",
       403,
     );
+  if (link.draft.documentId)
+    await requireReadableDocument(link.draft.documentId, principal.userId);
   const grants = await prisma.mcpClientGrant.findMany({
     where: {
       userId: principal.userId,
@@ -517,6 +543,10 @@ export async function draftsRead(
   const rows = await prisma.editorialDraft.findMany({
     where: {
       assignedTo: principal.userId,
+      OR: [
+        { documentId: null },
+        { document: await readableDocument(principal.userId) },
+      ],
       ...(input.status ? { status: input.status } : {}),
     },
     include: draftInclude,
@@ -534,6 +564,7 @@ export async function documentRead(principal: Principal, draftId: string) {
     where: {
       id: DOCUMENT_TYPE_GUIDE_IDS[document.documentType],
       deletedAt: null,
+      ...(await readableDocument(principal.userId)),
     },
   });
   if (!typeGuide)
@@ -808,6 +839,8 @@ async function authorizedEditorialWorkspace(
     clientGrantId: grant.id,
     clientName: grant.clientName,
   };
+  if (workspace.draft.documentId)
+    await requireReadableDocument(workspace.draft.documentId, principal.userId);
   return { workspace, principal };
 }
 

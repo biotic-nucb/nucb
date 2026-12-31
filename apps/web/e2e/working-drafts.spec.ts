@@ -156,7 +156,7 @@ test("resolves a conflict with newer published content in the working editor", a
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByLabel("MyST source")).toContainText("<<<<<<< theirs");
   await expect(
-    page.getByRole("button", { name: "Resolve conflicts to publish" }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toBeDisabled();
   await page
     .getByLabel("MyST source")

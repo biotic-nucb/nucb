@@ -1,3 +1,4 @@
+import { readableDocument } from "../documents/visibility.js";
 import { Prisma, prisma } from "@nucb/database";
 import type { CommentAnchorV1Data } from "@nucb/contracts";
 import { fail, requireScope, type Principal } from "../../auth/principal.js";
@@ -84,7 +85,11 @@ export async function createPublishedComment(
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM documents WHERE id = ${input.documentId} FOR UPDATE`;
     const doc = await tx.document.findFirst({
-      where: { id: input.documentId, deletedAt: null },
+      where: {
+        id: input.documentId,
+        deletedAt: null,
+        ...(await readableDocument(principal.userId, tx)),
+      },
     });
     if (!doc) throw fail("DOCUMENT_NOT_FOUND", "Document not found", 404);
     if (doc.currentRevisionNumber !== input.baseRevision)

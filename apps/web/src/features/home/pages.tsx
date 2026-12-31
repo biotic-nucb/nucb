@@ -201,7 +201,7 @@ function workState(item: WorkSummary) {
 function WorkDetailRow({ children }: { children: ReactNode }) {
   return (
     <tr>
-      <td colSpan={6} className="document-table-detail-cell">
+      <td colSpan={7} className="document-table-detail-cell">
         {children}
       </td>
     </tr>

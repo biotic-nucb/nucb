@@ -199,7 +199,7 @@ test("a discussion load failure leaves saved edits available and can be retried"
     page.getByRole("table", { name: "Work items" }).getByRole("rowheader"),
   ).toHaveText([saved.title]);
   await expect(
-    page.getByRole("button", { name: "Publish all drafts", exact: true }),
+    page.getByRole("button", { name: "Publish", exact: true }),
   ).toHaveCount(0);
   state.commentsFail = false;
   await page.getByRole("button", { name: "Try again", exact: true }).click();

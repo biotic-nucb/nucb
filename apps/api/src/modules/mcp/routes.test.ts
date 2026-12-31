@@ -382,6 +382,7 @@ describe("MCP draft creation calls", () => {
   });
 
   it("does not create an unusable draft when the style guide is missing", async () => {
+    vi.spyOn(prisma, "$queryRaw").mockResolvedValue([]);
     vi.spyOn(prisma.document, "findMany").mockResolvedValue([]);
     const transaction = vi.spyOn(prisma, "$transaction");
     const response = await callTool(principal, "draft_create", {
@@ -396,6 +397,7 @@ describe("MCP draft creation calls", () => {
   });
 
   it("does not create an edit draft for a missing or deleted document", async () => {
+    vi.spyOn(prisma, "$queryRaw").mockResolvedValue([]);
     const find = vi.spyOn(prisma.document, "findFirst").mockResolvedValue(null);
     const transaction = vi.spyOn(prisma, "$transaction");
     const response = await callTool(principal, "draft_create", {
@@ -408,7 +410,10 @@ describe("MCP draft creation calls", () => {
     );
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "doc_F5NKM8R2XA", deletedAt: null },
+        where: expect.objectContaining({
+          id: "doc_F5NKM8R2XA",
+          deletedAt: null,
+        }),
       }),
     );
     expect(transaction).not.toHaveBeenCalled();
@@ -435,6 +440,7 @@ describe("MCP document tool calls", () => {
         {
           id: "doc_F5NKM8R2XA",
           slug: "pops",
+          isPublic: true,
           title: "PoPS",
           documentType: "definition",
           currentRevisionNumber: 2,
@@ -484,6 +490,7 @@ describe("MCP document tool calls", () => {
       vi.spyOn(prisma.document, "findFirst").mockResolvedValue({
         id: "doc_F5NKM8R2XA",
         slug: "pops",
+        isPublic: true,
         title: "PoPS",
         documentType: "definition",
         currentRevisionNumber: 2,

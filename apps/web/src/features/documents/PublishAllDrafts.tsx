@@ -147,13 +147,14 @@ export function PublishAllDrafts({
             className="button secondary compact"
             type="button"
             disabled={publish.isPending || !hasDrafts}
+            title="Publish all drafts that are ready"
             onClick={() => publish.mutate()}
           >
             {publish.isPending
               ? progress.total
                 ? `Publishing ${progress.completed} of ${progress.total}…`
                 : "Publishing…"
-              : "Publish all drafts"}
+              : "Publish"}
           </button>
         ) : null}
       </div>

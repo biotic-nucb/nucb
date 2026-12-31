@@ -624,7 +624,8 @@ export function serverFor(principal: Principal) {
         Returns, for each target document: its document type, the style guide URL,
         the URLs to download the published version and upload your draft, and acceptAction
         ("publish" if the user owns the document or it is new, otherwise "propose"). It also returns
-        ordered next actions, workspaceUrl for login-free IAB collaboration, reviewUrl for account-only publication review, and a short-lived Draft bearer for HTTP transfers.
+        ordered next actions, a reviewUrl for account-only publication review, and a short-lived Draft bearer for HTTP transfers.
+        It also returns a workspaceUrl for login-free IAB collaboration when the draft has no private document targets.
         Only the draft HTTP transfer URLs need the Draft bearer in an Authorization header and an HTTP client
         that can set request headers, such as curl. workspaceUrl is a user-facing editing link with its own
         capability; reviewUrl requires the user’s account session. Never put the transfer bearer in either browser URL.
@@ -678,7 +679,7 @@ export function serverFor(principal: Principal) {
         unchanged, or a newer published version conflicts with the draft. Other issues come back as warnings.
 
         Before this call, refresh the manifest and comments once more and review feedback that arrived while working.
-        On success, give the user workspaceUrl and tellTheUser, and summarize what changed in chat.
+        On success, share tellTheUser and any workspaceUrl returned, and summarize what changed in chat.
         ${DRAFT_REFRESH_INSTRUCTION}
         ${DRAFT_COMMENT_INSTRUCTION}
         ${DRAFT_WORKSPACE_INSTRUCTION}

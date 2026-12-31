@@ -310,6 +310,7 @@ export const SaveNewDocumentDraft = Type.Object(
   {
     documentType: DocumentType,
     contentMyst: Type.String({ maxLength: 2_000_000 }),
+    isPublic: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -343,6 +344,7 @@ export const Document = Type.Composite([
     supportProfile: Type.Optional(Type.String()),
     createdAt: Type.String({ format: "date-time" }),
     canEditDirectly: Type.Boolean(),
+    isPublic: Type.Boolean(),
   }),
 ]);
 export const CreateDocument = Type.Object(
@@ -353,7 +355,12 @@ export const CreateDocument = Type.Object(
     }),
     documentType: DocumentType,
     contentMyst: Type.String({ maxLength: 2_000_000 }),
+    isPublic: Type.Optional(Type.Boolean()),
   },
+  { additionalProperties: false },
+);
+export const DocumentVisibility = Type.Object(
+  { isPublic: Type.Boolean() },
   { additionalProperties: false },
 );
 export const UpdateDocument = Type.Object(
@@ -755,6 +762,7 @@ export const DraftPreviewComment = Type.Object({
 export const DraftPreviewDocument = Type.Object({
   docGuid: DocumentId,
   operation: DocumentOperation,
+  publishPublicly: Type.Optional(Type.Boolean()),
   baseVersion: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
   title: Type.String(),
   contentMyst: Type.String(),

@@ -186,6 +186,10 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
       expect(response.statusCode, response.body).toBe(201);
       const id = response.json().id as string;
       documentIds.push(id);
+      await database.prisma.document.update({
+        where: { id },
+        data: { isPublic: true },
+      });
       return id;
     }
 

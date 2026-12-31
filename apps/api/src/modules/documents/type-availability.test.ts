@@ -160,6 +160,7 @@ describe("document type availability enforcement", () => {
   it.each(unavailableTypes)(
     "still lets agents start edit drafts for existing %s documents",
     async (documentType) => {
+      vi.spyOn(prisma, "$queryRaw").mockResolvedValue([]);
       vi.spyOn(prisma.document, "findFirst").mockResolvedValue({
         documentType,
       } as never);

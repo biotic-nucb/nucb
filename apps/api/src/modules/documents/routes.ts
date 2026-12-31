@@ -17,6 +17,7 @@ import {
   DocumentId,
   RestoreDocument,
   DocumentRevision,
+  DocumentVisibility,
   RevisionHistory,
   UpdateDocument,
   SaveNewDocumentDraft,
@@ -29,6 +30,7 @@ import {
   Prisma,
   userGroupIds,
 } from "@nucb/database";
+import { readableDocument } from "./visibility.js";
 import { webPrincipal } from "../../auth/principal.js";
 import {
   PATCH_FORMAT_VERSION,
@@ -180,6 +182,7 @@ const response = async (
     updatedAt: Date;
     createdAt: Date;
     contentMyst: string;
+    isPublic: boolean;
   },
   userId: string,
 ) => ({
@@ -189,6 +192,7 @@ const response = async (
   supportProfile: SUPPORT_PROFILE,
   createdAt: d.createdAt.toISOString(),
   canEditDirectly: await hasOwner(d, userId),
+  isPublic: d.isPublic,
 });
 const count = (patch: { hunks: { added: string[]; removed: string[] }[] }) => ({
   linesAdded: patch.hunks.reduce((n, h) => n + h.added.length, 0),
@@ -520,7 +524,7 @@ export async function documentRoutes(app: FastifyInstance) {
           id: { notIn: HIDDEN_STYLE_GUIDE_IDS },
           ...(request.query.scope === "mine"
             ? ownedBy(user.id, await userGroupIds(user.id))
-            : {}),
+            : await readableDocument(user.id)),
         },
         orderBy: { id: "asc" },
         include: {
@@ -579,6 +583,7 @@ export async function documentRoutes(app: FastifyInstance) {
                 slug: slugForAttempt(request.body.slug, attempt),
                 title,
                 documentType: request.body.documentType,
+                isPublic: request.body.isPublic ?? false,
                 contentMyst: content,
                 contentSha256: contentHash(content),
                 createdBy: user.id,
@@ -634,11 +639,50 @@ export async function documentRoutes(app: FastifyInstance) {
     async (request) => {
       const user = actor(request);
       const document = await prisma.document.findFirst({
-        where: { id: request.params.id, deletedAt: null },
+        where: {
+          id: request.params.id,
+          deletedAt: null,
+          ...(await readableDocument(user.id)),
+        },
         include: ownershipInclude,
       });
       if (!document) throw fail("NOT_FOUND", "Document not found", 404);
       return response(document, user.id);
+    },
+  );
+  app.patch<{ Params: IdParams; Body: Static<typeof DocumentVisibility> }>(
+    "/documents/:id/visibility",
+    {
+      schema: {
+        params: Id,
+        body: DocumentVisibility,
+        response: { 200: DocumentVisibility },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { isPublic } = request.body;
+      const user = actor(request);
+      return prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM documents WHERE id = ${id} FOR UPDATE`;
+        const document = await tx.document.findFirst({
+          where: { id, deletedAt: null },
+          select: { isPublic: true, updatedAt: true },
+        });
+        if (!document) throw fail("NOT_FOUND", "Document not found", 404);
+        if (!(await isDocumentOwner(id, user.id, tx)))
+          throw fail(
+            "DOCUMENT_OWNER_REQUIRED",
+            "Only document owners can change visibility",
+            403,
+          );
+        if (document.isPublic !== isPublic)
+          await tx.document.update({
+            where: { id },
+            data: { isPublic, updatedAt: document.updatedAt },
+          });
+        return { isPublic };
+      });
     },
   );
   // Drafts that create a new document have no Document row to attach to, so

@@ -153,6 +153,12 @@ integration("document HTTP lifecycle", () => {
     await database.prisma.$disconnect();
   });
 
+  const makePublic = (id: string) =>
+    database.prisma.document.update({
+      where: { id },
+      data: { isPublic: true },
+    });
+
   it("lets only the owner reclassify a document, records history, and rejects stale type changes", async () => {
     const contentMyst = "# Reclassify me\n\nKeep this published text.\n";
     const created = await app.inject({
@@ -167,6 +173,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode, created.body).toBe(201);
     const docGuid = created.json().id as string;
     documentIds.push(docGuid);
+    await makePublic(docGuid);
     const url = `/api/v1/documents/${docGuid}`;
     const payload = {
       baseRevision: 1,
@@ -248,6 +255,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode, created.body).toBe(201);
     const docGuid = created.json().id as string;
     documentIds.push(docGuid);
+    await makePublic(docGuid);
     const edited = await app.inject({
       method: "POST",
       url: `/api/v1/documents/${docGuid}/ai-drafts`,
@@ -947,6 +955,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode, created.body).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
 
     const proposed = await app.inject({
       method: "POST",
@@ -1020,7 +1029,10 @@ integration("document HTTP lifecycle", () => {
       commentIds.push(comment.json().id);
     }
 
-    const first = await app.inject({ method: "GET", url: `${endpoint}?limit=1` });
+    const first = await app.inject({
+      method: "GET",
+      url: `${endpoint}?limit=1`,
+    });
     expect(first.statusCode, first.body).toBe(200);
     expect(first.json().items).toHaveLength(1);
     const firstId = first.json().items[0].id;
@@ -1032,7 +1044,9 @@ integration("document HTTP lifecycle", () => {
     expect(second.statusCode, second.body).toBe(200);
     expect(second.json().items).toHaveLength(1);
     expect(second.json().nextCursor).toBeNull();
-    expect([firstId, second.json().items[0].id].sort()).toEqual(commentIds.sort());
+    expect([firstId, second.json().items[0].id].sort()).toEqual(
+      commentIds.sort(),
+    );
   });
 
   it.each(["component", "definition", "document_spec"] as const)(
@@ -1119,6 +1133,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode, created.body).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
     const document = await database.prisma.document.findUniqueOrThrow({
       where: { id: documentId },
     });
@@ -1255,6 +1270,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
 
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -1323,8 +1339,24 @@ integration("document HTTP lifecycle", () => {
     });
     expect(content.statusCode).toBe(200);
     expect(content.headers["x-content-type-options"]).toBe("nosniff");
-    expect(content.headers["cache-control"]).toContain("immutable");
+    expect(content.headers["cache-control"]).toBe("private, no-store");
     expect(content.rawPayload).toEqual(png);
+
+    const visibility = (isPublic: boolean) =>
+      app.inject({
+        method: "PATCH",
+        url: `/api/v1/documents/${documentId}/visibility`,
+        payload: { isPublic },
+      });
+    expect((await visibility(false)).statusCode).toBe(200);
+    const assetUrl = `/assets/${asset.name}`;
+    expect((await app.inject({ url: assetUrl })).statusCode).toBe(200);
+    const hiddenAsset = await app.inject({
+      url: assetUrl,
+      headers: { "x-nucb-user": "demoreviewer" },
+    });
+    expect(hiddenAsset.statusCode).toBe(404);
+    expect((await visibility(true)).statusCode).toBe(200);
 
     const forbiddenUpload = await upload("private.png", "demoreviewer");
     expect(forbiddenUpload.statusCode).toBe(403);
@@ -2137,6 +2169,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode, created.body).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
 
     const draftResponse = await app.inject({
       method: "POST",
@@ -2202,6 +2235,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
 
     const duplicate = await app.inject({
       method: "POST",
@@ -2415,6 +2449,7 @@ integration("document HTTP lifecycle", () => {
     expect(created.statusCode).toBe(201);
     const documentId = created.json().id as string;
     documentIds.push(documentId);
+    await makePublic(documentId);
 
     const proposed = await app.inject({
       method: "POST",

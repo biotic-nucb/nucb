@@ -30,7 +30,8 @@ export function DocumentTableFrame({
     "Type",
     "Owners",
     "Last publish",
-    "Pending proposals",
+    "Proposals",
+    "Public?",
   ];
   if (activity || alignWithWork) columns.push(activity ? "Activity" : "");
   return (
@@ -64,9 +65,10 @@ export function documentSortValues(
     "Last publish": publication?.publishedAt
       ? Date.parse(publication.publishedAt)
       : undefined,
-    "Pending proposals": publication
+    "Proposals": publication
       ? (publication.pendingRevisionCount ?? 0)
       : undefined,
+    "Public?": publication?.isPublic ? "Y" : "N",
     Activity: activityAt ? Date.parse(activityAt) : undefined,
   };
 }
@@ -128,6 +130,7 @@ export function DocumentTableRow({
         )}
       </td>
       <td>{publication ? (publication.pendingRevisionCount ?? 0) : "—"}</td>
+      <td>{publication?.isPublic ? "Y" : "N"}</td>
       {activity !== undefined ? (
         <td
           className="document-table-activity"

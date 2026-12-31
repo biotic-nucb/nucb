@@ -41,6 +41,7 @@ describe("shared document authoring context", () => {
       where: {
         id: { in: [guide.id, specification.id] },
         deletedAt: null,
+        isPublic: true,
         currentRevisionNumber: { gt: 0 },
       },
     });

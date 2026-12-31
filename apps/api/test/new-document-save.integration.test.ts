@@ -66,12 +66,12 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
       });
       await prisma.$disconnect();
     });
-    async function save(contentMyst: string) {
+    async function save(contentMyst: string, isPublic?: boolean) {
       const result = await app.inject({
         method: "POST",
         url: "/api/v1/documents/drafts",
         headers: headers(),
-        payload: { documentType: "definition", contentMyst },
+        payload: { documentType: "definition", contentMyst, isPublic },
       });
       expect(result.statusCode, result.body).toBe(201);
       expect(result.headers["cache-control"]).toContain("no-store");
@@ -188,6 +188,7 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
         contentMyst: content,
         createdBy: users[0],
         currentRevisionNumber: 1,
+        isPublic: false,
       });
       const retry = await publish(saved, initial.workspaceRevision);
       expect(retry.statusCode, retry.body).toBe(200);
@@ -196,6 +197,83 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
           where: { documentId: saved.docGuid },
         }),
       ).toBe(1);
+    });
+
+    it("publishes a new document directly as public when selected", async () => {
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/v1/documents",
+        headers: headers(),
+        payload: {
+          slug: `public-${randomUUID()}`,
+          documentType: "definition",
+          contentMyst: "# Public from the new document page",
+          isPublic: true,
+        },
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const { id } = created.json();
+      documentIds.push(id);
+      expect(created.json()).toMatchObject({ isPublic: true });
+      const otherView = await app.inject({
+        url: `/api/v1/documents/${id}`,
+        headers: headers(1),
+      });
+      expect(otherView.statusCode, otherView.body).toBe(200);
+      expect(otherView.json()).toMatchObject({ isPublic: true });
+    });
+
+    it("keeps the public choice through a saved draft and applies it on publication", async () => {
+      const saved = await save("# Public after publication", true);
+      const reopened = await preview(saved);
+      expect(reopened.documents[0]).toMatchObject({ publishPublicly: true });
+      const sourceUrl = `/documents/${saved.docGuid}.md`;
+      expect((await app.inject({ url: sourceUrl })).statusCode).toBe(404);
+
+      const accepted = await publish(saved, reopened.workspaceRevision);
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect(accepted.json().proposals[0].autoAccepted).toBe(true);
+      const visible = await app.inject({ url: sourceUrl });
+      expect(visible.statusCode, visible.body).toBe(200);
+      expect(visible.body).toBe("# Public after publication");
+    });
+
+    it("lets the draft requester change publication visibility without editing the source", async () => {
+      const saved = await save("# Change visibility in preview", true);
+      const before = await preview(saved);
+      const visibilityUrl = `/api/v1${saved.href}/documents/${saved.docGuid}/visibility`;
+      const changeVisibility = (isPublic: boolean, user = 0) =>
+        app.inject({
+          method: "PATCH",
+          url: visibilityUrl,
+          headers: headers(user),
+          payload: { isPublic },
+        });
+
+      expect((await changeVisibility(false, 1)).statusCode).toBe(404);
+      const changed = await changeVisibility(false);
+      expect(changed.statusCode, changed.body).toBe(200);
+      expect(changed.json()).toEqual({ isPublic: false });
+      expect((await publish(saved, before.workspaceRevision)).statusCode).toBe(
+        409,
+      );
+      expect((await changeVisibility(false)).statusCode).toBe(200);
+
+      const latest = await preview(saved);
+      expect(latest.workspaceRevision).toBe(before.workspaceRevision + 1);
+      expect(latest.documents[0]).toMatchObject({
+        publishPublicly: false,
+        contentMyst: before.documents[0].contentMyst,
+        revision: before.documents[0].revision,
+      });
+      const published = await publish(saved, latest.workspaceRevision);
+      expect(published.statusCode, published.body).toBe(200);
+      expect(published.json().proposals[0].autoAccepted).toBe(true);
+      expect(
+        (await app.inject({ url: `/documents/${saved.docGuid}.md` }))
+          .statusCode,
+      ).toBe(404);
+      expect((await changeVisibility(true)).statusCode).toBe(409);
     });
 
     it("preserves incomplete source and concurrency checks while enforcing validation at publication", async () => {

@@ -27,6 +27,10 @@ import {
   webPrincipal,
 } from "../../auth/principal.js";
 import { contentHash } from "../documents/history.js";
+import {
+  readableDocument,
+  requireReadableDocument,
+} from "../documents/visibility.js";
 import { reconstruct } from "../documents/routes.js";
 import { assetStore } from "../assets/store.js";
 import {
@@ -110,6 +114,11 @@ const ProposalParams = Type.Object({
   }),
 });
 
+const rawDocumentReader = (request: object) => {
+  const identity = optionalWebIdentity(request);
+  return identity?.emailVerified ? identity.userId : undefined;
+};
+
 async function readableProtocolAsset(
   assetName: string,
   request: { headers: Record<string, string | string[] | undefined> },
@@ -119,34 +128,33 @@ async function readableProtocolAsset(
     include: {
       references: {
         include: {
-          proposal: { include: { document: { include: ownershipInclude } } },
+          document: { include: ownershipInclude },
         },
       },
     },
   });
   if (!asset) throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
-  const committed = asset.references.some(
+  const publishedReferences = asset.references.filter(
     (reference) => reference.referenceKind === "revision",
   );
-  if (!committed) {
-    if (!optionalWebIdentity(request))
-      throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
-    const principal = webPrincipal(request);
-    if (asset.createdBy !== principal.userId) {
-      const groupIds = await userGroupIds(principal.userId);
-      const allowed = asset.references.some(
-        (reference) =>
-          reference.proposal &&
-          hasOwnerInGroups(
-            reference.proposal.document,
-            principal.userId,
-            groupIds,
-          ),
-      );
-      if (!allowed) throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
-    }
-  }
-  return { asset, committed };
+  const isPublic = publishedReferences.some(
+    ({ document }) => document.isPublic,
+  );
+  if (isPublic) return asset;
+
+  if (!optionalWebIdentity(request))
+    throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
+  const principal = webPrincipal(request);
+  if (!publishedReferences.length && asset.createdBy === principal.userId)
+    return asset;
+  const groupIds = await userGroupIds(principal.userId);
+  if (
+    !asset.references.some(({ document }) =>
+      hasOwnerInGroups(document, principal.userId, groupIds),
+    )
+  )
+    throw fail("ASSET_NOT_FOUND", "Asset not found", 404);
+  return asset;
 }
 const DraftCreate = Type.Object(
   {
@@ -193,11 +201,32 @@ function immutableHeaders(reply: FastifyReply, sha256: string) {
       "digest",
       `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
     )
-    .header("cache-control", "public, max-age=31536000, immutable")
+    .header("cache-control", "private, no-store")
     .header("x-content-type-options", "nosniff");
 }
 
 export async function protocolRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", async (request, reply) => {
+    const url = request.routeOptions.url;
+    if (!url) return;
+    if (url.startsWith("/assets/:assetName"))
+      reply.header("cache-control", "private, no-store");
+    if (!url.startsWith("/documents/:docGuid")) return;
+    reply.header("cache-control", "private, no-store");
+    // These endpoints filter their document lookup directly.
+    if (
+      url === "/documents/:docGuid.md" ||
+      url === "/documents/:docGuid/metadata"
+    )
+      return;
+    const { docGuid } = request.params as { docGuid: string };
+    const userId = ["GET", "HEAD"].includes(request.method)
+      ? rawDocumentReader(request)
+      : webPrincipal(request).userId;
+    await requireReadableDocument(docGuid, userId, {
+      includeDeleted: url.startsWith("/documents/:docGuid/versions/"),
+    });
+  });
   app.post<{ Body: Static<typeof DraftCreate> }>(
     "/drafts",
     { schema: { body: DraftCreate } },
@@ -769,7 +798,10 @@ export async function protocolRoutes(app: FastifyInstance) {
     { schema: { params: DocumentParams } },
     async (request) => {
       const document = await prisma.document.findUnique({
-        where: { id: request.params.docGuid },
+        where: {
+          id: request.params.docGuid,
+          ...(await readableDocument(rawDocumentReader(request))),
+        },
       });
       if (
         !document ||
@@ -796,7 +828,10 @@ export async function protocolRoutes(app: FastifyInstance) {
     { schema: { params: DocumentParams } },
     async (request, reply) => {
       const document = await prisma.document.findUnique({
-        where: { id: request.params.docGuid },
+        where: {
+          id: request.params.docGuid,
+          ...(await readableDocument(rawDocumentReader(request))),
+        },
       });
       if (
         !document ||
@@ -812,7 +847,6 @@ export async function protocolRoutes(app: FastifyInstance) {
           500,
         );
       return immutableHeaders(reply, document.contentSha256)
-        .header("cache-control", "public, max-age=0, must-revalidate")
         .type("text/markdown; charset=utf-8")
         .send(document.contentMyst);
     },
@@ -865,7 +899,7 @@ export async function protocolRoutes(app: FastifyInstance) {
     "/assets/:assetName/metadata",
     { schema: { params: AssetParams } },
     async (request) => {
-      const { asset } = await readableProtocolAsset(
+      const asset = await readableProtocolAsset(
         request.params.assetName,
         request,
       );
@@ -877,7 +911,7 @@ export async function protocolRoutes(app: FastifyInstance) {
     "/assets/:assetName",
     { schema: { params: AssetParams } },
     async (request, reply) => {
-      const { asset, committed } = await readableProtocolAsset(
+      const asset = await readableProtocolAsset(
         request.params.assetName,
         request,
       );
@@ -891,9 +925,7 @@ export async function protocolRoutes(app: FastifyInstance) {
           "Stored asset integrity check failed",
           500,
         );
-      const response = immutableHeaders(reply, asset.sha256);
-      if (!committed) response.header("cache-control", "private, no-store");
-      return response
+      return immutableHeaders(reply, asset.sha256)
         .header(
           "content-disposition",
           assetContentDisposition(asset.safeFilename, asset.originalFilename),

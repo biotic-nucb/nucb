@@ -79,6 +79,7 @@ integration("PRD-016 publication validation", () => {
     docs.push(id);
     await prisma.document.create({
       data: {
+        isPublic: true,
         id,
         slug: id,
         title: "Test",

@@ -5,10 +5,14 @@ import {
 } from "@nucb/database";
 import type { DocumentTypeData } from "@nucb/contracts";
 import { fail } from "../../auth/principal.js";
+import { readableDocument } from "../documents/visibility.js";
 import { contentHash } from "../documents/history.js";
 
 /** Both transports resolve exactly the same required authoring references. */
-export async function loadAuthoringContext(documentTypes: DocumentTypeData[]) {
+export async function loadAuthoringContext(
+  documentTypes: DocumentTypeData[],
+  userId?: string,
+) {
   const types = [...new Set(documentTypes)];
   const documents = await prisma.document.findMany({
     where: {
@@ -19,6 +23,7 @@ export async function loadAuthoringContext(documentTypes: DocumentTypeData[]) {
         ],
       },
       deletedAt: null,
+      ...(await readableDocument(userId)),
       currentRevisionNumber: { gt: 0 },
     },
   });

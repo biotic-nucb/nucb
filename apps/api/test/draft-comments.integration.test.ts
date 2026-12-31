@@ -81,6 +81,7 @@ integration("PRD-015 independent draft comments", () => {
     docs.push(id);
     await prisma.document.create({
       data: {
+        isPublic: true,
         id,
         slug: id,
         title: "Test",

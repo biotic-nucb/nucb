@@ -2,6 +2,7 @@ import type { DocumentTypeData } from "./index.js";
 
 export type SummaryPage<T> = { items: T[]; nextCursor: string | null };
 export type DocumentPublicationDetails = {
+  isPublic: boolean;
   ownerNames: string[];
   publishedAt: string;
   pendingRevisionCount: number;

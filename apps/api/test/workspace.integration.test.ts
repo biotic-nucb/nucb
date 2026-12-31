@@ -378,6 +378,7 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
       docs.push(id);
       await prisma.document.create({
         data: {
+          isPublic: true,
           id,
           slug: id,
           title: "Existing",
@@ -584,6 +585,7 @@ describe.runIf(process.env.RUN_INTEGRATION === "1")(
       docs.push(id);
       await prisma.document.create({
         data: {
+          isPublic: true,
           id,
           slug: id,
           title: "Other owner",
